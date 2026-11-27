@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import '../domain/item_kind.dart';
 import '../domain/knowledge_item.dart';
 import '../domain/knowledge_node.dart';
 import 'board_geometry.dart';
@@ -29,6 +30,24 @@ final class BoardLayoutConfig {
 
   /// Écart entre deux arbres.
   final double rootGap;
+
+  /// Bornes de la taille d'une carte qui grandit avec sa partie écrite.
+  static const maxCardWidth = 480.0;
+  static const maxCardHeight = 400.0;
+
+  /// Taille d'une carte pour un contenu de [width] × [height] (marges
+  /// comprises) : au moins la taille par défaut, au plus les bornes, en
+  /// gardant les proportions du contenu quand il faut le réduire.
+  BoardSize cardSizeFor(double width, double height) {
+    final shrink = math.min(
+      1.0,
+      math.min(maxCardWidth / width, maxCardHeight / height),
+    );
+    return (
+      width: (width * shrink).clamp(cardWidth, maxCardWidth).toDouble(),
+      height: (height * shrink).clamp(cardHeight, maxCardHeight).toDouble(),
+    );
+  }
 
   /// Bandeau du titre en haut d'une région : plus haut pour un arbre.
   double titleBand(int depth) => switch (depth) {
@@ -145,6 +164,7 @@ class _Layout {
       if (!ids.contains(i.nodeId)) continue;
       (_items[i.nodeId] ??= []).add(i);
       _itemNode[i.id] = i.nodeId;
+      if (i.boardSize case final size?) _sizes[i.id] = size;
     }
     for (final list in _items.values) {
       list.sort(
@@ -178,6 +198,12 @@ class _Layout {
   final _children = <String?, List<KnowledgeNode>>{};
   final _parentOf = <String, String?>{};
   final _itemNode = <String, String>{};
+
+  /// Tailles des cartes qui ne sont pas à la taille par défaut.
+  final _sizes = <String, BoardSize>{};
+
+  double _cardW(String id) => _sizes[id]?.width ?? c.cardWidth;
+  double _cardH(String id) => _sizes[id]?.height ?? c.cardHeight;
   final _items = <String, List<KnowledgeItem>>{};
   final _depth = <String, int>{};
   final _regions = <String, BoardRect>{};
@@ -249,8 +275,8 @@ class _Layout {
   List<KnowledgeItem> _cardsOf(String id) =>
       _items[id] ?? const <KnowledgeItem>[];
 
-  BoardRect _cardRect(BoardPoint p) =>
-      BoardRect(p.x, p.y, c.cardWidth, c.cardHeight);
+  BoardRect _cardRect(String id, BoardPoint p) =>
+      BoardRect(p.x, p.y, _cardW(id), _cardH(id));
 
   /// Complète une région déjà placée : d'abord ses sous-régions placées,
   /// puis ses nouvelles cartes et sous-régions. Vrai si elle a grandi.
@@ -280,7 +306,7 @@ class _Layout {
         _Box(k.id, _regions[k.id]!, isRegion: true),
     for (final i in _cardsOf(id))
       if (_cards.containsKey(i.id))
-        _Box(i.id, _cardRect(_cards[i.id]!), isRegion: false),
+        _Box(i.id, _cardRect(i.id, _cards[i.id]!), isRegion: false),
   ];
 
   /// Zone utile d'une région : sous le bandeau de titre, dans les marges.
@@ -329,7 +355,18 @@ class _Layout {
   /// au-delà du bas de la région s'il le faut (elle grandira). Les
   /// obstacles sont rangés par case, et le curseur ne recule jamais : le
   /// placement de nombreuses cartes reste à peu près linéaire.
-  void _placeCards(String id, List<KnowledgeItem> fresh) {
+  ///
+  /// Une carte d'une autre taille va dans le premier espace libre.
+  void _placeCards(String id, List<KnowledgeItem> all) {
+    final fresh = [
+      for (final i in all)
+        if (!_sizes.containsKey(i.id)) i,
+    ];
+    for (final i in all) {
+      if (!_sizes.containsKey(i.id)) continue;
+      _cards[i.id] = _freeSpot(id, _cardW(i.id), _cardH(i.id));
+      _changedCards.add(i.id);
+    }
     if (fresh.isEmpty) return;
     final area = _content(id);
     final stepX = c.cardWidth + c.gap;
@@ -477,12 +514,21 @@ class _Layout {
     final cards = _cardsOf(id);
     final band = c.titleBand(depth);
 
-    // Cartes en grille presque carrée.
+    // Cartes en grille presque carrée ; par étagères si leurs tailles
+    // diffèrent.
     final n = cards.length;
+    final uniform = cards.every((i) => !_sizes.containsKey(i.id));
     final cols = n == 0 ? 0 : math.sqrt(n).ceil();
     final rows = n == 0 ? 0 : (n / cols).ceil();
-    final gridW = cols == 0 ? 0.0 : cols * c.cardWidth + (cols - 1) * c.gap;
-    final gridH = rows == 0 ? 0.0 : rows * c.cardHeight + (rows - 1) * c.gap;
+    final cardShelf = uniform
+        ? null
+        : _shelf([for (final i in cards) (_cardW(i.id), _cardH(i.id))], 0);
+    final gridW =
+        cardShelf?.width ??
+        (cols == 0 ? 0.0 : cols * c.cardWidth + (cols - 1) * c.gap);
+    final gridH =
+        cardShelf?.height ??
+        (rows == 0 ? 0.0 : rows * c.cardHeight + (rows - 1) * c.gap);
 
     final subs = [for (final k in _kids(id)) _fresh(k.id)];
     final shelf = _shelf([for (final s in subs) (s.width, s.height)], gridW);
@@ -499,10 +545,12 @@ class _Layout {
     );
     result.regions[id] = BoardRect(0, 0, result.width, result.height);
     for (final (i, item) in cards.indexed) {
-      result.cards[item.id] = BoardPoint(
-        c.padding + (i % cols) * (c.cardWidth + c.gap),
-        band + (i ~/ cols) * (c.cardHeight + c.gap),
-      );
+      result.cards[item.id] = cardShelf != null
+          ? cardShelf.positions[i].translate(c.padding, band)
+          : BoardPoint(
+              c.padding + (i % cols) * (c.cardWidth + c.gap),
+              band + (i ~/ cols) * (c.cardHeight + c.gap),
+            );
     }
     final top = band + gridH + between;
     for (final (i, s) in subs.indexed) {

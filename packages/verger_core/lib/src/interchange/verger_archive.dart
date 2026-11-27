@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import '../board/board_geometry.dart';
+import '../board/board_ink.dart';
 import '../domain/anchor.dart';
 import '../domain/item_kind.dart';
 import '../domain/knowledge_item.dart';
@@ -42,6 +43,7 @@ final class VergerArchive {
     this.notes = const [],
     this.resourceLinks = const [],
     this.prerequisites = const [],
+    this.boardStrokes = const [],
     this.settings,
     this.title,
   });
@@ -56,10 +58,14 @@ final class VergerArchive {
   /// 6 : notes prises pendant les révisions (sans quoi une version plus
   /// ancienne en ferait des versos).
   ///
-  /// La géométrie du tableau (`board` des nœuds et des connaissances) est
-  /// facultative et ne change pas la version : une version plus ancienne
-  /// l'ignore, et la mise en page automatique la recrée.
-  static const currentVersion = 6;
+  /// 7 : écriture libre sur le tableau (`boardInk`), qu'une version plus
+  /// ancienne perdrait.
+  ///
+  /// La géométrie du tableau (`board` des nœuds et des connaissances :
+  /// position, et taille d'une carte qui en a une) est facultative et ne
+  /// change pas la version : une version plus ancienne l'ignore, et la mise
+  /// en page automatique la recrée.
+  static const currentVersion = 7;
 
   final List<KnowledgeNode> nodes;
   final List<KnowledgeItem> items;
@@ -79,6 +85,9 @@ final class VergerArchive {
 
   /// Prérequis entre connaissances de l'archive (graphe sans cycle).
   final List<Prerequisite> prerequisites;
+
+  /// Écriture libre du tableau (sauvegarde seulement, jamais un paquet).
+  final List<BoardStroke> boardStrokes;
   final SchedulerSettings? settings;
 
   /// Nom lisible (ex. « Algèbre — exemple »).
@@ -141,6 +150,7 @@ final class VergerArchive {
                 ? SchedulingState.initial
                 : SchedulingState.fromJson((i['scheduling'] as Map).cast()),
             boardPosition: _point(i['board']),
+            boardSize: _size(i['board']),
           ),
       ];
       final reviews = <ArchivedReview>[
@@ -264,6 +274,20 @@ final class VergerArchive {
         ],
         settings: settings,
         title: json['title'] as String?,
+        boardStrokes: [
+          for (final b in list('boardInk'))
+            BoardStroke(
+              id: b['id'] as String,
+              origin: BoardPoint(
+                (b['x'] as num).toDouble(),
+                (b['y'] as num).toDouble(),
+              ),
+              stroke: InkDrawing.fromJson(
+                (b['ink'] as Map).cast(),
+              ).strokes.single,
+              createdAt: date(b['createdAt']),
+            ),
+        ],
       );
       archive.validate();
       return archive;
@@ -283,10 +307,17 @@ final class VergerArchive {
     return BoardRect(r[0], r[1], r[2], r[3]);
   }
 
-  /// Position d'une carte : `[x, y]` (ignorée si mal formée).
+  /// Position d'une carte : `[x, y]`, ou `[x, y, largeur, hauteur]` pour
+  /// une carte d'une taille propre (ignorée si mal formée).
   static BoardPoint? _point(Object? v) {
-    final p = _numbers(v, 2);
+    final p = _numbers(v, 2) ?? _numbers(v, 4);
     return p == null ? null : BoardPoint(p[0], p[1]);
+  }
+
+  static BoardSize? _size(Object? v) {
+    final p = _numbers(v, 4);
+    if (p == null || p[2] <= 0 || p[3] <= 0) return null;
+    return (width: p[2], height: p[3]);
   }
 
   /// [count] nombres finis, sinon `null`.
@@ -371,6 +402,7 @@ final class VergerArchive {
     unique(documents.map((d) => d.id), 'Document');
     unique(anchors.map((a) => a.id), 'Ancre');
     unique(notes.map((n) => n.id), 'Note');
+    unique(boardStrokes.map((b) => b.id), 'Trait du tableau');
     final documentIds = {for (final d in documents) d.id};
     for (final a in anchors) {
       if (!itemIds.contains(a.itemId) || !documentIds.contains(a.documentId)) {
@@ -409,11 +441,15 @@ final class VergerArchive {
     }
   }
 
-  /// Version écrite : la 6 seulement si l'archive contient des tentatives
-  /// de révision (jamais un paquet) ; sinon la 5, qu'une version plus
-  /// ancienne de l'appli lit sans rien perdre.
-  int get writtenVersion =>
-      notes.any((n) => n.isReviewAttempt) ? currentVersion : 5;
+  /// Version écrite : la 7 si l'archive contient de l'écriture libre du
+  /// tableau, la 6 si elle contient des tentatives de révision (jamais un
+  /// paquet) ; sinon la 5, qu'une version plus ancienne de l'appli lit sans
+  /// rien perdre.
+  int get writtenVersion => boardStrokes.isNotEmpty
+      ? 7
+      : notes.any((n) => n.isReviewAttempt)
+      ? 6
+      : 5;
 
   Map<String, Object?> toJson() => {
     'format': format,
@@ -453,7 +489,14 @@ final class VergerArchive {
           'scheduling': i.scheduling.toJson(),
           'board': ?(i.boardPosition == null
               ? null
-              : [i.boardPosition!.x, i.boardPosition!.y]),
+              : [
+                  i.boardPosition!.x,
+                  i.boardPosition!.y,
+                  if (i.boardSize case final size?) ...[
+                    size.width,
+                    size.height,
+                  ],
+                ]),
         },
     ],
     'documents': [
@@ -529,6 +572,17 @@ final class VergerArchive {
       for (final p in prerequisites)
         {'itemId': p.itemId, 'requiresId': p.requiresId},
     ],
+    if (boardStrokes.isNotEmpty)
+      'boardInk': [
+        for (final b in boardStrokes)
+          {
+            'id': b.id,
+            'x': b.origin.x,
+            'y': b.origin.y,
+            'ink': InkDrawing([b.stroke]).toJson(),
+            'createdAt': b.createdAt.toUtc().toIso8601String(),
+          },
+      ],
     'reviews': [
       for (final r in reviews)
         {

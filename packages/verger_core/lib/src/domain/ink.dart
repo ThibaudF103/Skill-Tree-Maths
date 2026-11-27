@@ -46,6 +46,38 @@ final class InkStroke {
     return (left: left - m, top: top - m, right: right + m, bottom: bottom + m);
   }
 
+  /// Le même trait décalé de ([dx], [dy]).
+  InkStroke translate(double dx, double dy) => InkStroke(
+    points: [
+      for (final p in points) (x: p.x + dx, y: p.y + dy, pressure: p.pressure),
+    ],
+    color: color,
+    width: width,
+    tool: tool,
+  );
+
+  /// Le même trait agrandi ou réduit d'un facteur [k] (épaisseur comprise),
+  /// autour de l'origine.
+  InkStroke scale(double k) => InkStroke(
+    points: [
+      for (final p in points) (x: p.x * k, y: p.y * k, pressure: p.pressure),
+    ],
+    color: color,
+    width: width * k,
+    tool: tool,
+  );
+
+  /// Vrai si au moins la moitié des points du trait sont dans le lasso
+  /// [polygon] : un trait à peine effleuré n'est pas pris.
+  bool inLasso(List<InkVertex> polygon) {
+    if (points.isEmpty || polygon.length < 3) return false;
+    var inside = 0;
+    for (final p in points) {
+      if (lassoContains(polygon, p.x, p.y)) inside++;
+    }
+    return inside * 2 >= points.length;
+  }
+
   /// Vrai si le trait passe à moins de [radius] du point ([x], [y]) :
   /// sert à la gomme.
   bool hits(double x, double y, double radius) {
@@ -71,6 +103,23 @@ final class InkStroke {
 
   @override
   int get hashCode => Object.hash(color, width, tool, points.length);
+}
+
+/// Sommet d'un lasso.
+typedef InkVertex = ({double x, double y});
+
+/// Vrai si ([x], [y]) est dans le polygone [polygon] (règle pair-impair ;
+/// le polygone est refermé implicitement).
+bool lassoContains(List<InkVertex> polygon, double x, double y) {
+  var inside = false;
+  for (var i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+    final a = polygon[i], b = polygon[j];
+    if ((a.y > y) != (b.y > y) &&
+        x < (b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x) {
+      inside = !inside;
+    }
+  }
+  return inside;
 }
 
 bool _samePoints(List<InkPoint> a, List<InkPoint> b) {
@@ -122,6 +171,54 @@ final class InkDrawing {
   );
 
   InkDrawing add(InkStroke stroke) => InkDrawing([...strokes, stroke]);
+
+  /// Rectangle englobant de toute l'écriture (`null` si vide).
+  ({double left, double top, double right, double bottom})? get bounds {
+    final drawn = strokes.where((s) => s.points.isNotEmpty);
+    if (drawn.isEmpty) return null;
+    var left = double.infinity, top = double.infinity;
+    var right = double.negativeInfinity, bottom = double.negativeInfinity;
+    for (final s in drawn) {
+      final b = s.bounds;
+      left = math.min(left, b.left);
+      top = math.min(top, b.top);
+      right = math.max(right, b.right);
+      bottom = math.max(bottom, b.bottom);
+    }
+    return (left: left, top: top, right: right, bottom: bottom);
+  }
+
+  /// Toute l'écriture décalée de ([dx], [dy]).
+  InkDrawing translate(double dx, double dy) =>
+      InkDrawing([for (final s in strokes) s.translate(dx, dy)]);
+
+  /// Indices des traits pris dans le lasso [polygon].
+  List<int> selectByLasso(List<InkVertex> polygon) => [
+    for (final (i, s) in strokes.indexed)
+      if (s.inLasso(polygon)) i,
+  ];
+
+  /// Les traits d'indices [indices] ramenés en haut à gauche d'une page,
+  /// avec une marge [margin] : la partie écrite d'une connaissance. Réduite
+  /// si elle dépasse la largeur lisible d'une page.
+  InkDrawing extract(Iterable<int> indices, {double margin = 20}) => InkDrawing(
+    [for (final i in indices) strokes[i]],
+  ).normalized(margin: margin);
+
+  /// L'écriture ramenée en ([margin], [margin]) ; réduite si elle est plus
+  /// large que la page (moins les marges).
+  InkDrawing normalized({double margin = 20}) {
+    final b = bounds;
+    if (b == null) return this;
+    final width = b.right - b.left;
+    final k = width > pageWidth - 2 * margin
+        ? (pageWidth - 2 * margin) / width
+        : 1.0;
+    return InkDrawing([
+      for (final s in strokes)
+        s.translate(-b.left, -b.top).scale(k).translate(margin, margin),
+    ]);
+  }
 
   /// Sans les traits touchés par la gomme en ([x], [y]).
   InkDrawing erase(double x, double y, double radius) => InkDrawing([

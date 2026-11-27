@@ -248,4 +248,69 @@ void main() {
       expect(row, closeTo(row.roundToDouble(), 1e-9));
     }
   });
+
+  group('cartes d\'une taille propre', () {
+    const big = (width: 400.0, height: 260.0);
+
+    test('mise en page neuve : étagères, aucun chevauchement', () {
+      final ns = [node('r'), node('s', parent: 'r')];
+      final is_ = [
+        item('a', 'r'),
+        item('b', 'r', index: 1, size: big),
+        item('c', 'r', index: 2),
+        item('d', 's', size: big),
+      ];
+      final layout = layoutBoard(ns, is_);
+      expectConsistent(ns, is_, layout);
+      // La grande carte occupe sa vraie place.
+      final b = card(layout, 'b', size: big);
+      expect(b.width, 400);
+      expect(card(layout, 'c').overlaps(b), isFalse);
+    });
+
+    test('nouvelle grande carte dans une région placée : espace libre, '
+        'la région grandit', () {
+      final first = layoutBoard(nodes, items);
+      final more = [
+        ...placedItems(items, first),
+        item('grande', 'energie', index: 9, size: big),
+      ];
+      final layout = layoutBoard(placedNodes(nodes, first), more);
+      expectConsistent(nodes, more, layout);
+      expect(
+        layout.regions['energie']!.contains(card(layout, 'grande', size: big)),
+        isTrue,
+      );
+      for (final i in items) {
+        if (i.nodeId == 'energie') {
+          expect(layout.cards[i.id], first.cards[i.id]);
+        }
+      }
+    });
+
+    test('une région agrandie par une grande carte pousse ses voisines', () {
+      final first = layoutBoard(nodes, items);
+      final grown = [
+        for (final i in placedItems(items, first))
+          i.id == 'e1'
+              ? KnowledgeItem(
+                  id: i.id,
+                  nodeId: i.nodeId,
+                  kind: i.kind,
+                  title: i.title,
+                  createdAt: i.createdAt,
+                  updatedAt: i.updatedAt,
+                  // Carte sans place, d'une grande taille.
+                  boardSize: (width: 400.0, height: 500.0),
+                )
+              : i,
+      ];
+      final layout = layoutBoard(placedNodes(nodes, first), grown);
+      expectConsistent(nodes, grown, layout);
+      expect(
+        layout.regions['oscill']!.y,
+        greaterThan(first.regions['oscill']!.y),
+      );
+    });
+  });
 }

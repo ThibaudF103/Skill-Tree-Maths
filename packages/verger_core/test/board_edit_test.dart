@@ -369,4 +369,32 @@ void main() {
       check(edit);
     });
   });
+
+  group('nouvelle carte', () {
+    test('placée près du point voulu, à une place libre', () {
+      final vide = first.regions['vide']!;
+      final at = BoardPoint(vide.x + 30, vide.y + 70);
+      const size = (width: 300.0, height: 150.0);
+      final edit = editor.placeNewCard('vide', at, size);
+      final p = edit.cards[BoardEditor.newCardId]!;
+      expect((p.x - at.x).abs() + (p.y - at.y).abs(), lessThan(80));
+      final rect = BoardRect.at(p, size.width, size.height);
+      final region = edit.regions['vide'] ?? vide;
+      expect(region.contains(rect), isTrue);
+    });
+
+    test('sur des cartes : poussée à côté, sans chevauchement', () {
+      final n0 = first.cards['n0']!;
+      const size = (width: 220.0, height: 96.0);
+      final edit = editor.placeNewCard('newton', n0, size);
+      final rect = BoardRect.at(
+        edit.cards[BoardEditor.newCardId]!,
+        size.width,
+        size.height,
+      );
+      for (var k = 0; k < 7; k++) {
+        expect(rect.overlaps(card(first, 'n$k')), isFalse);
+      }
+    });
+  });
 }

@@ -1,3 +1,6 @@
+/// Taille d'une carte, en unités du tableau.
+typedef BoardSize = ({double width, double height});
+
 /// Point du tableau, en unités du tableau (pixels logiques au zoom 1).
 final class BoardPoint {
   const BoardPoint(this.x, this.y);

@@ -505,4 +505,46 @@ void main() {
       expect(archive.items.single.boardPosition, equals(null), reason: '$bad');
     }
   });
+
+  test('taille des cartes et écriture du tableau : aller-retour, version 7 '
+      'seulement avec de l\'écriture', () {
+    final item = KnowledgeItem(
+      id: 'i',
+      nodeId: 'n',
+      kind: ItemKind.definition,
+      title: 'Écrite',
+      createdAt: t,
+      updatedAt: t,
+      boardPosition: const BoardPoint(10, 20),
+      boardSize: (width: 300.0, height: 180.0),
+    );
+    final node = KnowledgeNode(id: 'n', title: 'N', sortIndex: 0, createdAt: t);
+    final sized = VergerArchive(nodes: [node], items: [item]);
+    final sizedJson = jsonDecode(jsonEncode(sized.toJson())) as Map;
+    expect(sizedJson['version'], 5);
+    final back = VergerArchive.fromJson(sizedJson.cast());
+    expect(back.items.single.boardPosition, const BoardPoint(10, 20));
+    expect(back.items.single.boardSize, (width: 300.0, height: 180.0));
+
+    final stroke = BoardStroke(
+      id: 's',
+      origin: const BoardPoint(4000, 2500),
+      stroke: const InkStroke(
+        points: [(x: 1, y: 2, pressure: 0.5), (x: 30, y: 40, pressure: 0.7)],
+        color: 0xFF1F1F1F,
+        width: 3.5,
+      ),
+      createdAt: t,
+    );
+    final withInk = VergerArchive(
+      nodes: [node],
+      items: [item],
+      boardStrokes: [stroke],
+    );
+    final json = jsonDecode(jsonEncode(withInk.toJson())) as Map;
+    expect(json['version'], 7);
+    final again = VergerArchive.fromJson(json.cast());
+    expect(again.boardStrokes.single.origin, const BoardPoint(4000, 2500));
+    expect(again.boardStrokes.single.stroke, stroke.stroke);
+  });
 }
