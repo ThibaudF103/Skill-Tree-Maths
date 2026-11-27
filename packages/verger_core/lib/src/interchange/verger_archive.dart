@@ -61,8 +61,8 @@ final class VergerArchive {
   /// 7 : écriture libre sur le tableau (`boardInk`), qu'une version plus
   /// ancienne perdrait.
   ///
-  /// La géométrie du tableau (`board` des nœuds et des connaissances :
-  /// position, et taille d'une carte qui en a une) est facultative et ne
+  /// La géométrie du tableau (`board` des nœuds et des connaissances,
+  /// `cardSize` d'une carte d'une taille propre) est facultative et ne
   /// change pas la version : une version plus ancienne l'ignore, et la mise
   /// en page automatique la recrée.
   static const currentVersion = 7;
@@ -150,7 +150,7 @@ final class VergerArchive {
                 ? SchedulingState.initial
                 : SchedulingState.fromJson((i['scheduling'] as Map).cast()),
             boardPosition: _point(i['board']),
-            boardSize: _size(i['board']),
+            boardSize: _size(i['cardSize']),
           ),
       ];
       final reviews = <ArchivedReview>[
@@ -307,17 +307,18 @@ final class VergerArchive {
     return BoardRect(r[0], r[1], r[2], r[3]);
   }
 
-  /// Position d'une carte : `[x, y]`, ou `[x, y, largeur, hauteur]` pour
-  /// une carte d'une taille propre (ignorée si mal formée).
+  /// Position d'une carte : `[x, y]` (ignorée si mal formée).
   static BoardPoint? _point(Object? v) {
-    final p = _numbers(v, 2) ?? _numbers(v, 4);
+    final p = _numbers(v, 2);
     return p == null ? null : BoardPoint(p[0], p[1]);
   }
 
+  /// Taille propre d'une carte : `[largeur, hauteur]` (ignorée si mal
+  /// formée).
   static BoardSize? _size(Object? v) {
-    final p = _numbers(v, 4);
-    if (p == null || p[2] <= 0 || p[3] <= 0) return null;
-    return (width: p[2], height: p[3]);
+    final p = _numbers(v, 2);
+    if (p == null || p[0] <= 0 || p[1] <= 0) return null;
+    return (width: p[0], height: p[1]);
   }
 
   /// [count] nombres finis, sinon `null`.
@@ -489,14 +490,10 @@ final class VergerArchive {
           'scheduling': i.scheduling.toJson(),
           'board': ?(i.boardPosition == null
               ? null
-              : [
-                  i.boardPosition!.x,
-                  i.boardPosition!.y,
-                  if (i.boardSize case final size?) ...[
-                    size.width,
-                    size.height,
-                  ],
-                ]),
+              : [i.boardPosition!.x, i.boardPosition!.y]),
+          'cardSize': ?(i.boardSize == null
+              ? null
+              : [i.boardSize!.width, i.boardSize!.height]),
         },
     ],
     'documents': [

@@ -60,6 +60,11 @@ class Items extends Table {
   RealColumn get boardX => real().nullable()();
   RealColumn get boardY => real().nullable()();
 
+  /// Taille de la carte, tirée de sa partie écrite (v12) ; nulle : taille
+  /// par défaut.
+  RealColumn get boardWidth => real().nullable()();
+  RealColumn get boardHeight => real().nullable()();
+
   @override
   Set<Column> get primaryKey => {id};
 }
@@ -228,6 +233,20 @@ class Notes extends Table {
   Set<Column> get primaryKey => {id};
 }
 
+/// Écriture libre du tableau (v12) : un trait par ligne, relatif à son
+/// coin ([x], [y], en unités du tableau), JSON de `InkDrawing` à un trait.
+@DataClassName('BoardStrokeRow')
+class BoardStrokes extends Table {
+  TextColumn get id => text()();
+  RealColumn get x => real()();
+  RealColumn get y => real()();
+  TextColumn get ink => text()();
+  DateTimeColumn get createdAt => dateTime()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
 /// Réglages clé → valeur JSON.
 @DataClassName('SettingRow')
 class Settings extends Table {
@@ -250,13 +269,14 @@ class Settings extends Table {
     Notes,
     ResourceLinks,
     Prerequisites,
+    BoardStrokes,
   ],
 )
 class VergerDatabase extends _$VergerDatabase {
   VergerDatabase(super.executor);
 
   @override
-  int get schemaVersion => 11;
+  int get schemaVersion => 12;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -350,6 +370,12 @@ class VergerDatabase extends _$VergerDatabase {
         await m.addColumn(schema.nodes, schema.nodes.boardHeight);
         await m.addColumn(schema.items, schema.items.boardX);
         await m.addColumn(schema.items, schema.items.boardY);
+      },
+      from11To12: (m, schema) async {
+        // v12 : écriture libre du tableau, taille des cartes écrites.
+        await m.addColumn(schema.items, schema.items.boardWidth);
+        await m.addColumn(schema.items, schema.items.boardHeight);
+        await m.createTable(schema.boardStrokes);
       },
     ),
     beforeOpen: (details) async {

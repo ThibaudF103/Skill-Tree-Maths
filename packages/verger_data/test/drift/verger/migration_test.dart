@@ -350,4 +350,41 @@ void main() {
     expect((await store.item('i'))!.boardPosition, layout.cards['i']);
     await store.close();
   });
+
+  test(
+    'v11 → v12 : cartes conservées, taille et écriture libre disponibles',
+    () async {
+      final schema = await verifier.schemaAt(11);
+      final db = schema.rawDatabase;
+      db.execute(
+        "INSERT INTO nodes (id, parent_id, title, sort_index, curriculum_key, "
+        "origin, created_at, board_x, board_y, board_width, board_height) "
+        "VALUES ('t', NULL, 'Mécanique', 0, NULL, 'user', "
+        "'2026-03-02T09:00:00.000Z', 0, 0, 500, 300)",
+      );
+      db.execute(
+        "INSERT INTO items (id, node_id, kind, title, body, level, sort_index, "
+        "suspended, created_at, updated_at, phase, step, stability, difficulty, "
+        "due, last_review, reps, lapses, auto_exercise, board_x, board_y) "
+        "VALUES ('i', 't', 'definition', 'Oscillateur', NULL, NULL, 0, 0, "
+        "'2026-03-02T09:00:00.000Z', '2026-03-02T09:00:00.000Z', 'newItem', "
+        "NULL, NULL, NULL, NULL, NULL, 0, 0, NULL, 24, 88)",
+      );
+
+      final store = VergerStore(VergerDatabase(schema.newConnection()));
+      final item = (await store.item('i'))!;
+      expect(item.boardPosition, const BoardPoint(24, 88));
+      expect(item.boardSize, equals(null));
+      expect(await store.boardStrokes(), isEmpty);
+      await store.addBoardStroke(
+        const InkStroke(
+          points: [(x: 1, y: 1, pressure: 0.5), (x: 9, y: 9, pressure: 0.5)],
+          color: 0xFF000000,
+          width: 2,
+        ),
+      );
+      expect(await store.boardStrokes(), hasLength(1));
+      await store.close();
+    },
+  );
 }

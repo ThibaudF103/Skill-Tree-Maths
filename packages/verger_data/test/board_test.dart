@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
@@ -629,5 +630,141 @@ void main() {
         await store.close();
       },
     );
+  });
+
+  group('écriture libre et connaissances écrites', () {
+    InkStroke stroke(double x, double y) => InkStroke(
+      points: [
+        (x: x, y: y, pressure: 0.5),
+        (x: x + 60, y: y + 20, pressure: 0.6),
+      ],
+      color: 0xFF1F1F1F,
+      width: 3.5,
+    );
+
+    test('traits du tableau : ajout, relecture, gomme et annulation', () async {
+      final store = memoryStore();
+      final a = await store.addBoardStroke(stroke(5000, 3000));
+      await store.addBoardStroke(stroke(100, 100));
+      final all = await store.boardStrokes();
+      expect(all, hasLength(2));
+      expect(all.first.absolute, stroke(5000, 3000));
+      final deletion = await store.deleteBoardStrokes([a.id]);
+      expect(await store.boardStrokes(), hasLength(1));
+      await store.undoDeletion(deletion);
+      expect(await store.boardStrokes(), hasLength(2));
+      await store.close();
+    });
+
+    test('depuis le tableau : placée, partie écrite en verso, traits '
+        'retirés', () async {
+      final (store, layout) = await laidOut();
+      final leaf = await nodeNamed(store, 'Forcés');
+      final s1 = await store.addBoardStroke(stroke(0, 0));
+      final s2 = await store.addBoardStroke(stroke(2000, 2000));
+      final ink = InkDrawing([s1.absolute]).normalized();
+      const size = (width: 300.0, height: 150.0);
+      final editor = BoardEditor(
+        await store.allNodes(),
+        await store.allItems(),
+      );
+      final region = layout.regions[leaf.id]!;
+      final placement = editor.placeNewCard(
+        leaf.id,
+        BoardPoint(region.x + 30, region.y + 60),
+        size,
+      );
+      final item = await store.createWrittenItem(
+        nodeId: leaf.id,
+        kind: ItemKind.theorem,
+        ink: ink,
+        placement: placement,
+        boardSize: size,
+        consumedStrokes: [s1.id],
+      );
+      final saved = (await store.item(item.id))!;
+      expect(saved.title, 'Connaissance manuscrite');
+      expect(saved.nodeId, leaf.id);
+      expect(saved.boardPosition, placement.cards[BoardEditor.newCardId]);
+      expect(saved.boardSize, size);
+      final written = await store.notes(itemId: item.id);
+      expect(written.single.ink!.strokes.single, ink.strokes.single);
+      expect((await store.boardStrokes()).map((b) => b.id), [s2.id]);
+      // La géométrie est cohérente : rien à replacer.
+      expect(
+        layoutBoard(await store.allNodes(), await store.allItems()).hasChanges,
+        isFalse,
+      );
+      await store.close();
+    });
+
+    test(
+      'depuis une note : titre tiré du texte, annexe, « Non classées »',
+      () async {
+        final store = memoryStore();
+        final pdf = await store.importDocument(
+          title: 'Poly',
+          bytes: Uint8List.fromList([1]),
+          contentHash: 'h',
+          fingerprints: [Uint8List(4), Uint8List(4), Uint8List(4)],
+        );
+        final item = await store.createWrittenItem(
+          nodeId: KnowledgeNode.unsortedId,
+          kind: ItemKind.definition,
+          body: r'Oscillateur harmonique : $\ddot x + \omega^2 x = 0$',
+          annex: (
+            documentId: pdf.id,
+            page: 2,
+            region: const NormalizedRect(0.1, 0.2, 0.6, 0.5),
+            startMs: null,
+            endMs: null,
+            snapshot: null,
+          ),
+        );
+        expect(
+          item.title,
+          r'Oscillateur harmonique : \ddot x + \omega^2 x = 0',
+        );
+        expect(item.nodeId, KnowledgeNode.unsortedId);
+        expect(item.boardPosition, equals(null));
+        expect(await store.node(KnowledgeNode.unsortedId), isNotNull);
+        final anchor = (await store.anchorsOf(item.id)).single;
+        expect(
+          (anchor.documentId, anchor.page, anchor.role),
+          (pdf.id, 2, AnchorRole.source),
+        );
+        expect(anchor.region, const NormalizedRect(0.1, 0.2, 0.6, 0.5));
+        expect(
+          (await store.notes(itemId: item.id)).single.body,
+          contains('ddot'),
+        );
+        await store.close();
+      },
+    );
+
+    test('sauvegarde : traits et taille des cartes conservés', () async {
+      final (store, _) = await laidOut();
+      await store.addBoardStroke(stroke(300, 400));
+      final leaf = await nodeNamed(store, 'Forcés');
+      await store.createWrittenItem(
+        nodeId: leaf.id,
+        kind: ItemKind.definition,
+        title: 'Écrite',
+        boardSize: (width: 260.0, height: 140.0),
+      );
+      final json = jsonEncode((await store.exportArchive()).toJson());
+      expect((jsonDecode(json) as Map)['version'], 7);
+      final copy = memoryStore();
+      await copy.restoreArchive(
+        VergerArchive.fromJson((jsonDecode(json) as Map).cast()),
+      );
+      expect((await copy.boardStrokes()).single.absolute, stroke(300, 400));
+      expect((await itemNamed(copy, 'Écrite')).boardSize, (
+        width: 260.0,
+        height: 140.0,
+      ));
+      await store.close();
+      await copy.close();
+    });
   });
 }

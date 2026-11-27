@@ -903,6 +903,28 @@ class $ItemsTable extends Items with TableInfo<$ItemsTable, ItemRow> {
     type: DriftSqlType.double,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _boardWidthMeta = const VerificationMeta(
+    'boardWidth',
+  );
+  @override
+  late final GeneratedColumn<double> boardWidth = GeneratedColumn<double>(
+    'board_width',
+    aliasedName,
+    true,
+    type: DriftSqlType.double,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _boardHeightMeta = const VerificationMeta(
+    'boardHeight',
+  );
+  @override
+  late final GeneratedColumn<double> boardHeight = GeneratedColumn<double>(
+    'board_height',
+    aliasedName,
+    true,
+    type: DriftSqlType.double,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -926,6 +948,8 @@ class $ItemsTable extends Items with TableInfo<$ItemsTable, ItemRow> {
     lapses,
     boardX,
     boardY,
+    boardWidth,
+    boardHeight,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -1057,6 +1081,21 @@ class $ItemsTable extends Items with TableInfo<$ItemsTable, ItemRow> {
         boardY.isAcceptableOrUnknown(data['board_y']!, _boardYMeta),
       );
     }
+    if (data.containsKey('board_width')) {
+      context.handle(
+        _boardWidthMeta,
+        boardWidth.isAcceptableOrUnknown(data['board_width']!, _boardWidthMeta),
+      );
+    }
+    if (data.containsKey('board_height')) {
+      context.handle(
+        _boardHeightMeta,
+        boardHeight.isAcceptableOrUnknown(
+          data['board_height']!,
+          _boardHeightMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -1156,6 +1195,14 @@ class $ItemsTable extends Items with TableInfo<$ItemsTable, ItemRow> {
         DriftSqlType.double,
         data['${effectivePrefix}board_y'],
       ),
+      boardWidth: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}board_width'],
+      ),
+      boardHeight: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}board_height'],
+      ),
     );
   }
 
@@ -1199,6 +1246,11 @@ class ItemRow extends DataClass implements Insertable<ItemRow> {
   /// pas placée.
   final double? boardX;
   final double? boardY;
+
+  /// Taille de la carte, tirée de sa partie écrite (v12) ; nulle : taille
+  /// par défaut.
+  final double? boardWidth;
+  final double? boardHeight;
   const ItemRow({
     required this.id,
     required this.nodeId,
@@ -1221,6 +1273,8 @@ class ItemRow extends DataClass implements Insertable<ItemRow> {
     required this.lapses,
     this.boardX,
     this.boardY,
+    this.boardWidth,
+    this.boardHeight,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1272,6 +1326,12 @@ class ItemRow extends DataClass implements Insertable<ItemRow> {
     if (!nullToAbsent || boardY != null) {
       map['board_y'] = Variable<double>(boardY);
     }
+    if (!nullToAbsent || boardWidth != null) {
+      map['board_width'] = Variable<double>(boardWidth);
+    }
+    if (!nullToAbsent || boardHeight != null) {
+      map['board_height'] = Variable<double>(boardHeight);
+    }
     return map;
   }
 
@@ -1312,6 +1372,12 @@ class ItemRow extends DataClass implements Insertable<ItemRow> {
       boardY: boardY == null && nullToAbsent
           ? const Value.absent()
           : Value(boardY),
+      boardWidth: boardWidth == null && nullToAbsent
+          ? const Value.absent()
+          : Value(boardWidth),
+      boardHeight: boardHeight == null && nullToAbsent
+          ? const Value.absent()
+          : Value(boardHeight),
     );
   }
 
@@ -1348,6 +1414,8 @@ class ItemRow extends DataClass implements Insertable<ItemRow> {
       lapses: serializer.fromJson<int>(json['lapses']),
       boardX: serializer.fromJson<double?>(json['boardX']),
       boardY: serializer.fromJson<double?>(json['boardY']),
+      boardWidth: serializer.fromJson<double?>(json['boardWidth']),
+      boardHeight: serializer.fromJson<double?>(json['boardHeight']),
     );
   }
   @override
@@ -1381,6 +1449,8 @@ class ItemRow extends DataClass implements Insertable<ItemRow> {
       'lapses': serializer.toJson<int>(lapses),
       'boardX': serializer.toJson<double?>(boardX),
       'boardY': serializer.toJson<double?>(boardY),
+      'boardWidth': serializer.toJson<double?>(boardWidth),
+      'boardHeight': serializer.toJson<double?>(boardHeight),
     };
   }
 
@@ -1406,6 +1476,8 @@ class ItemRow extends DataClass implements Insertable<ItemRow> {
     int? lapses,
     Value<double?> boardX = const Value.absent(),
     Value<double?> boardY = const Value.absent(),
+    Value<double?> boardWidth = const Value.absent(),
+    Value<double?> boardHeight = const Value.absent(),
   }) => ItemRow(
     id: id ?? this.id,
     nodeId: nodeId ?? this.nodeId,
@@ -1428,6 +1500,8 @@ class ItemRow extends DataClass implements Insertable<ItemRow> {
     lapses: lapses ?? this.lapses,
     boardX: boardX.present ? boardX.value : this.boardX,
     boardY: boardY.present ? boardY.value : this.boardY,
+    boardWidth: boardWidth.present ? boardWidth.value : this.boardWidth,
+    boardHeight: boardHeight.present ? boardHeight.value : this.boardHeight,
   );
   ItemRow copyWithCompanion(ItemsCompanion data) {
     return ItemRow(
@@ -1458,6 +1532,12 @@ class ItemRow extends DataClass implements Insertable<ItemRow> {
       lapses: data.lapses.present ? data.lapses.value : this.lapses,
       boardX: data.boardX.present ? data.boardX.value : this.boardX,
       boardY: data.boardY.present ? data.boardY.value : this.boardY,
+      boardWidth: data.boardWidth.present
+          ? data.boardWidth.value
+          : this.boardWidth,
+      boardHeight: data.boardHeight.present
+          ? data.boardHeight.value
+          : this.boardHeight,
     );
   }
 
@@ -1484,7 +1564,9 @@ class ItemRow extends DataClass implements Insertable<ItemRow> {
           ..write('reps: $reps, ')
           ..write('lapses: $lapses, ')
           ..write('boardX: $boardX, ')
-          ..write('boardY: $boardY')
+          ..write('boardY: $boardY, ')
+          ..write('boardWidth: $boardWidth, ')
+          ..write('boardHeight: $boardHeight')
           ..write(')'))
         .toString();
   }
@@ -1512,6 +1594,8 @@ class ItemRow extends DataClass implements Insertable<ItemRow> {
     lapses,
     boardX,
     boardY,
+    boardWidth,
+    boardHeight,
   ]);
   @override
   bool operator ==(Object other) =>
@@ -1537,7 +1621,9 @@ class ItemRow extends DataClass implements Insertable<ItemRow> {
           other.reps == this.reps &&
           other.lapses == this.lapses &&
           other.boardX == this.boardX &&
-          other.boardY == this.boardY);
+          other.boardY == this.boardY &&
+          other.boardWidth == this.boardWidth &&
+          other.boardHeight == this.boardHeight);
 }
 
 class ItemsCompanion extends UpdateCompanion<ItemRow> {
@@ -1562,6 +1648,8 @@ class ItemsCompanion extends UpdateCompanion<ItemRow> {
   final Value<int> lapses;
   final Value<double?> boardX;
   final Value<double?> boardY;
+  final Value<double?> boardWidth;
+  final Value<double?> boardHeight;
   final Value<int> rowid;
   const ItemsCompanion({
     this.id = const Value.absent(),
@@ -1585,6 +1673,8 @@ class ItemsCompanion extends UpdateCompanion<ItemRow> {
     this.lapses = const Value.absent(),
     this.boardX = const Value.absent(),
     this.boardY = const Value.absent(),
+    this.boardWidth = const Value.absent(),
+    this.boardHeight = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   ItemsCompanion.insert({
@@ -1609,6 +1699,8 @@ class ItemsCompanion extends UpdateCompanion<ItemRow> {
     this.lapses = const Value.absent(),
     this.boardX = const Value.absent(),
     this.boardY = const Value.absent(),
+    this.boardWidth = const Value.absent(),
+    this.boardHeight = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        nodeId = Value(nodeId),
@@ -1639,6 +1731,8 @@ class ItemsCompanion extends UpdateCompanion<ItemRow> {
     Expression<int>? lapses,
     Expression<double>? boardX,
     Expression<double>? boardY,
+    Expression<double>? boardWidth,
+    Expression<double>? boardHeight,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -1663,6 +1757,8 @@ class ItemsCompanion extends UpdateCompanion<ItemRow> {
       if (lapses != null) 'lapses': lapses,
       if (boardX != null) 'board_x': boardX,
       if (boardY != null) 'board_y': boardY,
+      if (boardWidth != null) 'board_width': boardWidth,
+      if (boardHeight != null) 'board_height': boardHeight,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -1689,6 +1785,8 @@ class ItemsCompanion extends UpdateCompanion<ItemRow> {
     Value<int>? lapses,
     Value<double?>? boardX,
     Value<double?>? boardY,
+    Value<double?>? boardWidth,
+    Value<double?>? boardHeight,
     Value<int>? rowid,
   }) {
     return ItemsCompanion(
@@ -1713,6 +1811,8 @@ class ItemsCompanion extends UpdateCompanion<ItemRow> {
       lapses: lapses ?? this.lapses,
       boardX: boardX ?? this.boardX,
       boardY: boardY ?? this.boardY,
+      boardWidth: boardWidth ?? this.boardWidth,
+      boardHeight: boardHeight ?? this.boardHeight,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -1789,6 +1889,12 @@ class ItemsCompanion extends UpdateCompanion<ItemRow> {
     if (boardY.present) {
       map['board_y'] = Variable<double>(boardY.value);
     }
+    if (boardWidth.present) {
+      map['board_width'] = Variable<double>(boardWidth.value);
+    }
+    if (boardHeight.present) {
+      map['board_height'] = Variable<double>(boardHeight.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -1819,6 +1925,8 @@ class ItemsCompanion extends UpdateCompanion<ItemRow> {
           ..write('lapses: $lapses, ')
           ..write('boardX: $boardX, ')
           ..write('boardY: $boardY, ')
+          ..write('boardWidth: $boardWidth, ')
+          ..write('boardHeight: $boardHeight, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -5731,6 +5839,350 @@ class PrerequisitesCompanion extends UpdateCompanion<PrerequisiteRow> {
   }
 }
 
+class $BoardStrokesTable extends BoardStrokes
+    with TableInfo<$BoardStrokesTable, BoardStrokeRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $BoardStrokesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _xMeta = const VerificationMeta('x');
+  @override
+  late final GeneratedColumn<double> x = GeneratedColumn<double>(
+    'x',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _yMeta = const VerificationMeta('y');
+  @override
+  late final GeneratedColumn<double> y = GeneratedColumn<double>(
+    'y',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _inkMeta = const VerificationMeta('ink');
+  @override
+  late final GeneratedColumn<String> ink = GeneratedColumn<String>(
+    'ink',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [id, x, y, ink, createdAt];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'board_strokes';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<BoardStrokeRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('x')) {
+      context.handle(_xMeta, x.isAcceptableOrUnknown(data['x']!, _xMeta));
+    } else if (isInserting) {
+      context.missing(_xMeta);
+    }
+    if (data.containsKey('y')) {
+      context.handle(_yMeta, y.isAcceptableOrUnknown(data['y']!, _yMeta));
+    } else if (isInserting) {
+      context.missing(_yMeta);
+    }
+    if (data.containsKey('ink')) {
+      context.handle(
+        _inkMeta,
+        ink.isAcceptableOrUnknown(data['ink']!, _inkMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_inkMeta);
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  BoardStrokeRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return BoardStrokeRow(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      x: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}x'],
+      )!,
+      y: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}y'],
+      )!,
+      ink: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}ink'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+    );
+  }
+
+  @override
+  $BoardStrokesTable createAlias(String alias) {
+    return $BoardStrokesTable(attachedDatabase, alias);
+  }
+}
+
+class BoardStrokeRow extends DataClass implements Insertable<BoardStrokeRow> {
+  final String id;
+  final double x;
+  final double y;
+  final String ink;
+  final DateTime createdAt;
+  const BoardStrokeRow({
+    required this.id,
+    required this.x,
+    required this.y,
+    required this.ink,
+    required this.createdAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['x'] = Variable<double>(x);
+    map['y'] = Variable<double>(y);
+    map['ink'] = Variable<String>(ink);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    return map;
+  }
+
+  BoardStrokesCompanion toCompanion(bool nullToAbsent) {
+    return BoardStrokesCompanion(
+      id: Value(id),
+      x: Value(x),
+      y: Value(y),
+      ink: Value(ink),
+      createdAt: Value(createdAt),
+    );
+  }
+
+  factory BoardStrokeRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return BoardStrokeRow(
+      id: serializer.fromJson<String>(json['id']),
+      x: serializer.fromJson<double>(json['x']),
+      y: serializer.fromJson<double>(json['y']),
+      ink: serializer.fromJson<String>(json['ink']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'x': serializer.toJson<double>(x),
+      'y': serializer.toJson<double>(y),
+      'ink': serializer.toJson<String>(ink),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+    };
+  }
+
+  BoardStrokeRow copyWith({
+    String? id,
+    double? x,
+    double? y,
+    String? ink,
+    DateTime? createdAt,
+  }) => BoardStrokeRow(
+    id: id ?? this.id,
+    x: x ?? this.x,
+    y: y ?? this.y,
+    ink: ink ?? this.ink,
+    createdAt: createdAt ?? this.createdAt,
+  );
+  BoardStrokeRow copyWithCompanion(BoardStrokesCompanion data) {
+    return BoardStrokeRow(
+      id: data.id.present ? data.id.value : this.id,
+      x: data.x.present ? data.x.value : this.x,
+      y: data.y.present ? data.y.value : this.y,
+      ink: data.ink.present ? data.ink.value : this.ink,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('BoardStrokeRow(')
+          ..write('id: $id, ')
+          ..write('x: $x, ')
+          ..write('y: $y, ')
+          ..write('ink: $ink, ')
+          ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, x, y, ink, createdAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is BoardStrokeRow &&
+          other.id == this.id &&
+          other.x == this.x &&
+          other.y == this.y &&
+          other.ink == this.ink &&
+          other.createdAt == this.createdAt);
+}
+
+class BoardStrokesCompanion extends UpdateCompanion<BoardStrokeRow> {
+  final Value<String> id;
+  final Value<double> x;
+  final Value<double> y;
+  final Value<String> ink;
+  final Value<DateTime> createdAt;
+  final Value<int> rowid;
+  const BoardStrokesCompanion({
+    this.id = const Value.absent(),
+    this.x = const Value.absent(),
+    this.y = const Value.absent(),
+    this.ink = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  BoardStrokesCompanion.insert({
+    required String id,
+    required double x,
+    required double y,
+    required String ink,
+    required DateTime createdAt,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       x = Value(x),
+       y = Value(y),
+       ink = Value(ink),
+       createdAt = Value(createdAt);
+  static Insertable<BoardStrokeRow> custom({
+    Expression<String>? id,
+    Expression<double>? x,
+    Expression<double>? y,
+    Expression<String>? ink,
+    Expression<DateTime>? createdAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (x != null) 'x': x,
+      if (y != null) 'y': y,
+      if (ink != null) 'ink': ink,
+      if (createdAt != null) 'created_at': createdAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  BoardStrokesCompanion copyWith({
+    Value<String>? id,
+    Value<double>? x,
+    Value<double>? y,
+    Value<String>? ink,
+    Value<DateTime>? createdAt,
+    Value<int>? rowid,
+  }) {
+    return BoardStrokesCompanion(
+      id: id ?? this.id,
+      x: x ?? this.x,
+      y: y ?? this.y,
+      ink: ink ?? this.ink,
+      createdAt: createdAt ?? this.createdAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (x.present) {
+      map['x'] = Variable<double>(x.value);
+    }
+    if (y.present) {
+      map['y'] = Variable<double>(y.value);
+    }
+    if (ink.present) {
+      map['ink'] = Variable<String>(ink.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('BoardStrokesCompanion(')
+          ..write('id: $id, ')
+          ..write('x: $x, ')
+          ..write('y: $y, ')
+          ..write('ink: $ink, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$VergerDatabase extends GeneratedDatabase {
   _$VergerDatabase(QueryExecutor e) : super(e);
   $VergerDatabaseManager get managers => $VergerDatabaseManager(this);
@@ -5744,6 +6196,7 @@ abstract class _$VergerDatabase extends GeneratedDatabase {
   late final $NotesTable notes = $NotesTable(this);
   late final $ResourceLinksTable resourceLinks = $ResourceLinksTable(this);
   late final $PrerequisitesTable prerequisites = $PrerequisitesTable(this);
+  late final $BoardStrokesTable boardStrokes = $BoardStrokesTable(this);
   late final Index nodesParent = Index(
     'nodes_parent',
     'CREATE INDEX nodes_parent ON nodes (parent_id)',
@@ -5799,6 +6252,7 @@ abstract class _$VergerDatabase extends GeneratedDatabase {
     notes,
     resourceLinks,
     prerequisites,
+    boardStrokes,
     nodesParent,
     itemsNode,
     itemsDue,
@@ -6539,6 +6993,8 @@ typedef $$ItemsTableCreateCompanionBuilder =
       Value<int> lapses,
       Value<double?> boardX,
       Value<double?> boardY,
+      Value<double?> boardWidth,
+      Value<double?> boardHeight,
       Value<int> rowid,
     });
 typedef $$ItemsTableUpdateCompanionBuilder =
@@ -6564,6 +7020,8 @@ typedef $$ItemsTableUpdateCompanionBuilder =
       Value<int> lapses,
       Value<double?> boardX,
       Value<double?> boardY,
+      Value<double?> boardWidth,
+      Value<double?> boardHeight,
       Value<int> rowid,
     });
 
@@ -6754,6 +7212,16 @@ class $$ItemsTableFilterComposer
 
   ColumnFilters<double> get boardY => $composableBuilder(
     column: $table.boardY,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get boardWidth => $composableBuilder(
+    column: $table.boardWidth,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get boardHeight => $composableBuilder(
+    column: $table.boardHeight,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -6965,6 +7433,16 @@ class $$ItemsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<double> get boardWidth => $composableBuilder(
+    column: $table.boardWidth,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get boardHeight => $composableBuilder(
+    column: $table.boardHeight,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$NodesTableOrderingComposer get nodeId {
     final $$NodesTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -7063,6 +7541,16 @@ class $$ItemsTableAnnotationComposer
 
   GeneratedColumn<double> get boardY =>
       $composableBuilder(column: $table.boardY, builder: (column) => column);
+
+  GeneratedColumn<double> get boardWidth => $composableBuilder(
+    column: $table.boardWidth,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<double> get boardHeight => $composableBuilder(
+    column: $table.boardHeight,
+    builder: (column) => column,
+  );
 
   $$NodesTableAnnotationComposer get nodeId {
     final $$NodesTableAnnotationComposer composer = $composerBuilder(
@@ -7217,6 +7705,8 @@ class $$ItemsTableTableManager
                 Value<int> lapses = const Value.absent(),
                 Value<double?> boardX = const Value.absent(),
                 Value<double?> boardY = const Value.absent(),
+                Value<double?> boardWidth = const Value.absent(),
+                Value<double?> boardHeight = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ItemsCompanion(
                 id: id,
@@ -7240,6 +7730,8 @@ class $$ItemsTableTableManager
                 lapses: lapses,
                 boardX: boardX,
                 boardY: boardY,
+                boardWidth: boardWidth,
+                boardHeight: boardHeight,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -7265,6 +7757,8 @@ class $$ItemsTableTableManager
                 Value<int> lapses = const Value.absent(),
                 Value<double?> boardX = const Value.absent(),
                 Value<double?> boardY = const Value.absent(),
+                Value<double?> boardWidth = const Value.absent(),
+                Value<double?> boardHeight = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ItemsCompanion.insert(
                 id: id,
@@ -7288,6 +7782,8 @@ class $$ItemsTableTableManager
                 lapses: lapses,
                 boardX: boardX,
                 boardY: boardY,
+                boardWidth: boardWidth,
+                boardHeight: boardHeight,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -10874,6 +11370,219 @@ typedef $$PrerequisitesTableProcessedTableManager =
       PrerequisiteRow,
       PrefetchHooks Function({bool itemId, bool requiresId})
     >;
+typedef $$BoardStrokesTableCreateCompanionBuilder =
+    BoardStrokesCompanion Function({
+      required String id,
+      required double x,
+      required double y,
+      required String ink,
+      required DateTime createdAt,
+      Value<int> rowid,
+    });
+typedef $$BoardStrokesTableUpdateCompanionBuilder =
+    BoardStrokesCompanion Function({
+      Value<String> id,
+      Value<double> x,
+      Value<double> y,
+      Value<String> ink,
+      Value<DateTime> createdAt,
+      Value<int> rowid,
+    });
+
+class $$BoardStrokesTableFilterComposer
+    extends Composer<_$VergerDatabase, $BoardStrokesTable> {
+  $$BoardStrokesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get x => $composableBuilder(
+    column: $table.x,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get y => $composableBuilder(
+    column: $table.y,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get ink => $composableBuilder(
+    column: $table.ink,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$BoardStrokesTableOrderingComposer
+    extends Composer<_$VergerDatabase, $BoardStrokesTable> {
+  $$BoardStrokesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get x => $composableBuilder(
+    column: $table.x,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get y => $composableBuilder(
+    column: $table.y,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get ink => $composableBuilder(
+    column: $table.ink,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$BoardStrokesTableAnnotationComposer
+    extends Composer<_$VergerDatabase, $BoardStrokesTable> {
+  $$BoardStrokesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<double> get x =>
+      $composableBuilder(column: $table.x, builder: (column) => column);
+
+  GeneratedColumn<double> get y =>
+      $composableBuilder(column: $table.y, builder: (column) => column);
+
+  GeneratedColumn<String> get ink =>
+      $composableBuilder(column: $table.ink, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+}
+
+class $$BoardStrokesTableTableManager
+    extends
+        RootTableManager<
+          _$VergerDatabase,
+          $BoardStrokesTable,
+          BoardStrokeRow,
+          $$BoardStrokesTableFilterComposer,
+          $$BoardStrokesTableOrderingComposer,
+          $$BoardStrokesTableAnnotationComposer,
+          $$BoardStrokesTableCreateCompanionBuilder,
+          $$BoardStrokesTableUpdateCompanionBuilder,
+          (
+            BoardStrokeRow,
+            BaseReferences<
+              _$VergerDatabase,
+              $BoardStrokesTable,
+              BoardStrokeRow
+            >,
+          ),
+          BoardStrokeRow,
+          PrefetchHooks Function()
+        > {
+  $$BoardStrokesTableTableManager(_$VergerDatabase db, $BoardStrokesTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$BoardStrokesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$BoardStrokesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$BoardStrokesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<double> x = const Value.absent(),
+                Value<double> y = const Value.absent(),
+                Value<String> ink = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => BoardStrokesCompanion(
+                id: id,
+                x: x,
+                y: y,
+                ink: ink,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required double x,
+                required double y,
+                required String ink,
+                required DateTime createdAt,
+                Value<int> rowid = const Value.absent(),
+              }) => BoardStrokesCompanion.insert(
+                id: id,
+                x: x,
+                y: y,
+                ink: ink,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$BoardStrokesTable, BoardStrokeRow>(table),
+                  BaseReferences<
+                    _$VergerDatabase,
+                    $BoardStrokesTable,
+                    BoardStrokeRow
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$BoardStrokesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$VergerDatabase,
+      $BoardStrokesTable,
+      BoardStrokeRow,
+      $$BoardStrokesTableFilterComposer,
+      $$BoardStrokesTableOrderingComposer,
+      $$BoardStrokesTableAnnotationComposer,
+      $$BoardStrokesTableCreateCompanionBuilder,
+      $$BoardStrokesTableUpdateCompanionBuilder,
+      (
+        BoardStrokeRow,
+        BaseReferences<_$VergerDatabase, $BoardStrokesTable, BoardStrokeRow>,
+      ),
+      BoardStrokeRow,
+      PrefetchHooks Function()
+    >;
 
 class $VergerDatabaseManager {
   final _$VergerDatabase _db;
@@ -10898,4 +11607,6 @@ class $VergerDatabaseManager {
       $$ResourceLinksTableTableManager(_db, _db.resourceLinks);
   $$PrerequisitesTableTableManager get prerequisites =>
       $$PrerequisitesTableTableManager(_db, _db.prerequisites);
+  $$BoardStrokesTableTableManager get boardStrokes =>
+      $$BoardStrokesTableTableManager(_db, _db.boardStrokes);
 }
