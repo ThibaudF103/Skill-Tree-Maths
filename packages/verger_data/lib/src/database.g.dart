@@ -925,6 +925,21 @@ class $ItemsTable extends Items with TableInfo<$ItemsTable, ItemRow> {
     type: DriftSqlType.double,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _isModelMeta = const VerificationMeta(
+    'isModel',
+  );
+  @override
+  late final GeneratedColumn<bool> isModel = GeneratedColumn<bool>(
+    'is_model',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_model" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -950,6 +965,7 @@ class $ItemsTable extends Items with TableInfo<$ItemsTable, ItemRow> {
     boardY,
     boardWidth,
     boardHeight,
+    isModel,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -1096,6 +1112,12 @@ class $ItemsTable extends Items with TableInfo<$ItemsTable, ItemRow> {
         ),
       );
     }
+    if (data.containsKey('is_model')) {
+      context.handle(
+        _isModelMeta,
+        isModel.isAcceptableOrUnknown(data['is_model']!, _isModelMeta),
+      );
+    }
     return context;
   }
 
@@ -1203,6 +1225,10 @@ class $ItemsTable extends Items with TableInfo<$ItemsTable, ItemRow> {
         DriftSqlType.double,
         data['${effectivePrefix}board_height'],
       ),
+      isModel: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_model'],
+      )!,
     );
   }
 
@@ -1251,6 +1277,9 @@ class ItemRow extends DataClass implements Insertable<ItemRow> {
   /// par défaut.
   final double? boardWidth;
   final double? boardHeight;
+
+  /// Carte « modèle », cible des liens « cas de » (v13).
+  final bool isModel;
   const ItemRow({
     required this.id,
     required this.nodeId,
@@ -1275,6 +1304,7 @@ class ItemRow extends DataClass implements Insertable<ItemRow> {
     this.boardY,
     this.boardWidth,
     this.boardHeight,
+    required this.isModel,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1332,6 +1362,7 @@ class ItemRow extends DataClass implements Insertable<ItemRow> {
     if (!nullToAbsent || boardHeight != null) {
       map['board_height'] = Variable<double>(boardHeight);
     }
+    map['is_model'] = Variable<bool>(isModel);
     return map;
   }
 
@@ -1378,6 +1409,7 @@ class ItemRow extends DataClass implements Insertable<ItemRow> {
       boardHeight: boardHeight == null && nullToAbsent
           ? const Value.absent()
           : Value(boardHeight),
+      isModel: Value(isModel),
     );
   }
 
@@ -1416,6 +1448,7 @@ class ItemRow extends DataClass implements Insertable<ItemRow> {
       boardY: serializer.fromJson<double?>(json['boardY']),
       boardWidth: serializer.fromJson<double?>(json['boardWidth']),
       boardHeight: serializer.fromJson<double?>(json['boardHeight']),
+      isModel: serializer.fromJson<bool>(json['isModel']),
     );
   }
   @override
@@ -1451,6 +1484,7 @@ class ItemRow extends DataClass implements Insertable<ItemRow> {
       'boardY': serializer.toJson<double?>(boardY),
       'boardWidth': serializer.toJson<double?>(boardWidth),
       'boardHeight': serializer.toJson<double?>(boardHeight),
+      'isModel': serializer.toJson<bool>(isModel),
     };
   }
 
@@ -1478,6 +1512,7 @@ class ItemRow extends DataClass implements Insertable<ItemRow> {
     Value<double?> boardY = const Value.absent(),
     Value<double?> boardWidth = const Value.absent(),
     Value<double?> boardHeight = const Value.absent(),
+    bool? isModel,
   }) => ItemRow(
     id: id ?? this.id,
     nodeId: nodeId ?? this.nodeId,
@@ -1502,6 +1537,7 @@ class ItemRow extends DataClass implements Insertable<ItemRow> {
     boardY: boardY.present ? boardY.value : this.boardY,
     boardWidth: boardWidth.present ? boardWidth.value : this.boardWidth,
     boardHeight: boardHeight.present ? boardHeight.value : this.boardHeight,
+    isModel: isModel ?? this.isModel,
   );
   ItemRow copyWithCompanion(ItemsCompanion data) {
     return ItemRow(
@@ -1538,6 +1574,7 @@ class ItemRow extends DataClass implements Insertable<ItemRow> {
       boardHeight: data.boardHeight.present
           ? data.boardHeight.value
           : this.boardHeight,
+      isModel: data.isModel.present ? data.isModel.value : this.isModel,
     );
   }
 
@@ -1566,7 +1603,8 @@ class ItemRow extends DataClass implements Insertable<ItemRow> {
           ..write('boardX: $boardX, ')
           ..write('boardY: $boardY, ')
           ..write('boardWidth: $boardWidth, ')
-          ..write('boardHeight: $boardHeight')
+          ..write('boardHeight: $boardHeight, ')
+          ..write('isModel: $isModel')
           ..write(')'))
         .toString();
   }
@@ -1596,6 +1634,7 @@ class ItemRow extends DataClass implements Insertable<ItemRow> {
     boardY,
     boardWidth,
     boardHeight,
+    isModel,
   ]);
   @override
   bool operator ==(Object other) =>
@@ -1623,7 +1662,8 @@ class ItemRow extends DataClass implements Insertable<ItemRow> {
           other.boardX == this.boardX &&
           other.boardY == this.boardY &&
           other.boardWidth == this.boardWidth &&
-          other.boardHeight == this.boardHeight);
+          other.boardHeight == this.boardHeight &&
+          other.isModel == this.isModel);
 }
 
 class ItemsCompanion extends UpdateCompanion<ItemRow> {
@@ -1650,6 +1690,7 @@ class ItemsCompanion extends UpdateCompanion<ItemRow> {
   final Value<double?> boardY;
   final Value<double?> boardWidth;
   final Value<double?> boardHeight;
+  final Value<bool> isModel;
   final Value<int> rowid;
   const ItemsCompanion({
     this.id = const Value.absent(),
@@ -1675,6 +1716,7 @@ class ItemsCompanion extends UpdateCompanion<ItemRow> {
     this.boardY = const Value.absent(),
     this.boardWidth = const Value.absent(),
     this.boardHeight = const Value.absent(),
+    this.isModel = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   ItemsCompanion.insert({
@@ -1701,6 +1743,7 @@ class ItemsCompanion extends UpdateCompanion<ItemRow> {
     this.boardY = const Value.absent(),
     this.boardWidth = const Value.absent(),
     this.boardHeight = const Value.absent(),
+    this.isModel = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        nodeId = Value(nodeId),
@@ -1733,6 +1776,7 @@ class ItemsCompanion extends UpdateCompanion<ItemRow> {
     Expression<double>? boardY,
     Expression<double>? boardWidth,
     Expression<double>? boardHeight,
+    Expression<bool>? isModel,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -1759,6 +1803,7 @@ class ItemsCompanion extends UpdateCompanion<ItemRow> {
       if (boardY != null) 'board_y': boardY,
       if (boardWidth != null) 'board_width': boardWidth,
       if (boardHeight != null) 'board_height': boardHeight,
+      if (isModel != null) 'is_model': isModel,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -1787,6 +1832,7 @@ class ItemsCompanion extends UpdateCompanion<ItemRow> {
     Value<double?>? boardY,
     Value<double?>? boardWidth,
     Value<double?>? boardHeight,
+    Value<bool>? isModel,
     Value<int>? rowid,
   }) {
     return ItemsCompanion(
@@ -1813,6 +1859,7 @@ class ItemsCompanion extends UpdateCompanion<ItemRow> {
       boardY: boardY ?? this.boardY,
       boardWidth: boardWidth ?? this.boardWidth,
       boardHeight: boardHeight ?? this.boardHeight,
+      isModel: isModel ?? this.isModel,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -1895,6 +1942,9 @@ class ItemsCompanion extends UpdateCompanion<ItemRow> {
     if (boardHeight.present) {
       map['board_height'] = Variable<double>(boardHeight.value);
     }
+    if (isModel.present) {
+      map['is_model'] = Variable<bool>(isModel.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -1927,6 +1977,7 @@ class ItemsCompanion extends UpdateCompanion<ItemRow> {
           ..write('boardY: $boardY, ')
           ..write('boardWidth: $boardWidth, ')
           ..write('boardHeight: $boardHeight, ')
+          ..write('isModel: $isModel, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -6183,6 +6234,284 @@ class BoardStrokesCompanion extends UpdateCompanion<BoardStrokeRow> {
   }
 }
 
+class $ItemLinksTable extends ItemLinks
+    with TableInfo<$ItemLinksTable, ItemLinkRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $ItemLinksTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _itemIdMeta = const VerificationMeta('itemId');
+  @override
+  late final GeneratedColumn<String> itemId = GeneratedColumn<String>(
+    'item_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES items (id) ON DELETE CASCADE',
+    ),
+  );
+  static const VerificationMeta _targetIdMeta = const VerificationMeta(
+    'targetId',
+  );
+  @override
+  late final GeneratedColumn<String> targetId = GeneratedColumn<String>(
+    'target_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES items (id) ON DELETE CASCADE',
+    ),
+  );
+  @override
+  late final GeneratedColumnWithTypeConverter<ItemLinkType, String> type =
+      GeneratedColumn<String>(
+        'type',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: true,
+      ).withConverter<ItemLinkType>($ItemLinksTable.$convertertype);
+  @override
+  List<GeneratedColumn> get $columns => [itemId, targetId, type];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'item_links';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<ItemLinkRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('item_id')) {
+      context.handle(
+        _itemIdMeta,
+        itemId.isAcceptableOrUnknown(data['item_id']!, _itemIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_itemIdMeta);
+    }
+    if (data.containsKey('target_id')) {
+      context.handle(
+        _targetIdMeta,
+        targetId.isAcceptableOrUnknown(data['target_id']!, _targetIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_targetIdMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {itemId, targetId, type};
+  @override
+  ItemLinkRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return ItemLinkRow(
+      itemId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}item_id'],
+      )!,
+      targetId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}target_id'],
+      )!,
+      type: $ItemLinksTable.$convertertype.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}type'],
+        )!,
+      ),
+    );
+  }
+
+  @override
+  $ItemLinksTable createAlias(String alias) {
+    return $ItemLinksTable(attachedDatabase, alias);
+  }
+
+  static JsonTypeConverter2<ItemLinkType, String, String> $convertertype =
+      const EnumNameConverter<ItemLinkType>(ItemLinkType.values);
+}
+
+class ItemLinkRow extends DataClass implements Insertable<ItemLinkRow> {
+  final String itemId;
+  final String targetId;
+  final ItemLinkType type;
+  const ItemLinkRow({
+    required this.itemId,
+    required this.targetId,
+    required this.type,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['item_id'] = Variable<String>(itemId);
+    map['target_id'] = Variable<String>(targetId);
+    {
+      map['type'] = Variable<String>(
+        $ItemLinksTable.$convertertype.toSql(type),
+      );
+    }
+    return map;
+  }
+
+  ItemLinksCompanion toCompanion(bool nullToAbsent) {
+    return ItemLinksCompanion(
+      itemId: Value(itemId),
+      targetId: Value(targetId),
+      type: Value(type),
+    );
+  }
+
+  factory ItemLinkRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return ItemLinkRow(
+      itemId: serializer.fromJson<String>(json['itemId']),
+      targetId: serializer.fromJson<String>(json['targetId']),
+      type: $ItemLinksTable.$convertertype.fromJson(
+        serializer.fromJson<String>(json['type']),
+      ),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'itemId': serializer.toJson<String>(itemId),
+      'targetId': serializer.toJson<String>(targetId),
+      'type': serializer.toJson<String>(
+        $ItemLinksTable.$convertertype.toJson(type),
+      ),
+    };
+  }
+
+  ItemLinkRow copyWith({
+    String? itemId,
+    String? targetId,
+    ItemLinkType? type,
+  }) => ItemLinkRow(
+    itemId: itemId ?? this.itemId,
+    targetId: targetId ?? this.targetId,
+    type: type ?? this.type,
+  );
+  ItemLinkRow copyWithCompanion(ItemLinksCompanion data) {
+    return ItemLinkRow(
+      itemId: data.itemId.present ? data.itemId.value : this.itemId,
+      targetId: data.targetId.present ? data.targetId.value : this.targetId,
+      type: data.type.present ? data.type.value : this.type,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ItemLinkRow(')
+          ..write('itemId: $itemId, ')
+          ..write('targetId: $targetId, ')
+          ..write('type: $type')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(itemId, targetId, type);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is ItemLinkRow &&
+          other.itemId == this.itemId &&
+          other.targetId == this.targetId &&
+          other.type == this.type);
+}
+
+class ItemLinksCompanion extends UpdateCompanion<ItemLinkRow> {
+  final Value<String> itemId;
+  final Value<String> targetId;
+  final Value<ItemLinkType> type;
+  final Value<int> rowid;
+  const ItemLinksCompanion({
+    this.itemId = const Value.absent(),
+    this.targetId = const Value.absent(),
+    this.type = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  ItemLinksCompanion.insert({
+    required String itemId,
+    required String targetId,
+    required ItemLinkType type,
+    this.rowid = const Value.absent(),
+  }) : itemId = Value(itemId),
+       targetId = Value(targetId),
+       type = Value(type);
+  static Insertable<ItemLinkRow> custom({
+    Expression<String>? itemId,
+    Expression<String>? targetId,
+    Expression<String>? type,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (itemId != null) 'item_id': itemId,
+      if (targetId != null) 'target_id': targetId,
+      if (type != null) 'type': type,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  ItemLinksCompanion copyWith({
+    Value<String>? itemId,
+    Value<String>? targetId,
+    Value<ItemLinkType>? type,
+    Value<int>? rowid,
+  }) {
+    return ItemLinksCompanion(
+      itemId: itemId ?? this.itemId,
+      targetId: targetId ?? this.targetId,
+      type: type ?? this.type,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (itemId.present) {
+      map['item_id'] = Variable<String>(itemId.value);
+    }
+    if (targetId.present) {
+      map['target_id'] = Variable<String>(targetId.value);
+    }
+    if (type.present) {
+      map['type'] = Variable<String>(
+        $ItemLinksTable.$convertertype.toSql(type.value),
+      );
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ItemLinksCompanion(')
+          ..write('itemId: $itemId, ')
+          ..write('targetId: $targetId, ')
+          ..write('type: $type, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$VergerDatabase extends GeneratedDatabase {
   _$VergerDatabase(QueryExecutor e) : super(e);
   $VergerDatabaseManager get managers => $VergerDatabaseManager(this);
@@ -6197,6 +6526,7 @@ abstract class _$VergerDatabase extends GeneratedDatabase {
   late final $ResourceLinksTable resourceLinks = $ResourceLinksTable(this);
   late final $PrerequisitesTable prerequisites = $PrerequisitesTable(this);
   late final $BoardStrokesTable boardStrokes = $BoardStrokesTable(this);
+  late final $ItemLinksTable itemLinks = $ItemLinksTable(this);
   late final Index nodesParent = Index(
     'nodes_parent',
     'CREATE INDEX nodes_parent ON nodes (parent_id)',
@@ -6237,6 +6567,10 @@ abstract class _$VergerDatabase extends GeneratedDatabase {
     'prerequisites_requires',
     'CREATE INDEX prerequisites_requires ON prerequisites (requires_id)',
   );
+  late final Index itemLinksTarget = Index(
+    'item_links_target',
+    'CREATE INDEX item_links_target ON item_links (target_id)',
+  );
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -6253,6 +6587,7 @@ abstract class _$VergerDatabase extends GeneratedDatabase {
     resourceLinks,
     prerequisites,
     boardStrokes,
+    itemLinks,
     nodesParent,
     itemsNode,
     itemsDue,
@@ -6263,6 +6598,7 @@ abstract class _$VergerDatabase extends GeneratedDatabase {
     notesItem,
     resourceLinksNode,
     prerequisitesRequires,
+    itemLinksTarget,
   ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
@@ -6335,6 +6671,20 @@ abstract class _$VergerDatabase extends GeneratedDatabase {
         limitUpdateKind: UpdateKind.delete,
       ),
       result: [TableUpdate('prerequisites', kind: UpdateKind.delete)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'items',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('item_links', kind: UpdateKind.delete)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'items',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('item_links', kind: UpdateKind.delete)],
     ),
   ]);
   @override
@@ -6995,6 +7345,7 @@ typedef $$ItemsTableCreateCompanionBuilder =
       Value<double?> boardY,
       Value<double?> boardWidth,
       Value<double?> boardHeight,
+      Value<bool> isModel,
       Value<int> rowid,
     });
 typedef $$ItemsTableUpdateCompanionBuilder =
@@ -7022,6 +7373,7 @@ typedef $$ItemsTableUpdateCompanionBuilder =
       Value<double?> boardY,
       Value<double?> boardWidth,
       Value<double?> boardHeight,
+      Value<bool> isModel,
       Value<int> rowid,
     });
 
@@ -7222,6 +7574,11 @@ class $$ItemsTableFilterComposer
 
   ColumnFilters<double> get boardHeight => $composableBuilder(
     column: $table.boardHeight,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get isModel => $composableBuilder(
+    column: $table.isModel,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -7443,6 +7800,11 @@ class $$ItemsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<bool> get isModel => $composableBuilder(
+    column: $table.isModel,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$NodesTableOrderingComposer get nodeId {
     final $$NodesTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -7551,6 +7913,9 @@ class $$ItemsTableAnnotationComposer
     column: $table.boardHeight,
     builder: (column) => column,
   );
+
+  GeneratedColumn<bool> get isModel =>
+      $composableBuilder(column: $table.isModel, builder: (column) => column);
 
   $$NodesTableAnnotationComposer get nodeId {
     final $$NodesTableAnnotationComposer composer = $composerBuilder(
@@ -7707,6 +8072,7 @@ class $$ItemsTableTableManager
                 Value<double?> boardY = const Value.absent(),
                 Value<double?> boardWidth = const Value.absent(),
                 Value<double?> boardHeight = const Value.absent(),
+                Value<bool> isModel = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ItemsCompanion(
                 id: id,
@@ -7732,6 +8098,7 @@ class $$ItemsTableTableManager
                 boardY: boardY,
                 boardWidth: boardWidth,
                 boardHeight: boardHeight,
+                isModel: isModel,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -7759,6 +8126,7 @@ class $$ItemsTableTableManager
                 Value<double?> boardY = const Value.absent(),
                 Value<double?> boardWidth = const Value.absent(),
                 Value<double?> boardHeight = const Value.absent(),
+                Value<bool> isModel = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ItemsCompanion.insert(
                 id: id,
@@ -7784,6 +8152,7 @@ class $$ItemsTableTableManager
                 boardY: boardY,
                 boardWidth: boardWidth,
                 boardHeight: boardHeight,
+                isModel: isModel,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -11583,6 +11952,372 @@ typedef $$BoardStrokesTableProcessedTableManager =
       BoardStrokeRow,
       PrefetchHooks Function()
     >;
+typedef $$ItemLinksTableCreateCompanionBuilder =
+    ItemLinksCompanion Function({
+      required String itemId,
+      required String targetId,
+      required ItemLinkType type,
+      Value<int> rowid,
+    });
+typedef $$ItemLinksTableUpdateCompanionBuilder =
+    ItemLinksCompanion Function({
+      Value<String> itemId,
+      Value<String> targetId,
+      Value<ItemLinkType> type,
+      Value<int> rowid,
+    });
+
+final class $$ItemLinksTableReferences
+    extends BaseReferences<_$VergerDatabase, $ItemLinksTable, ItemLinkRow> {
+  $$ItemLinksTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static $ItemsTable _itemIdTable(_$VergerDatabase db) =>
+      db.items.createAlias('item_links__item_id__items__id');
+
+  $$ItemsTableProcessedTableManager get itemId {
+    final $_column = $_itemColumn<String>('item_id')!;
+
+    final manager = $$ItemsTableTableManager(
+      $_db,
+      $_db.items,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_itemIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+
+  static $ItemsTable _targetIdTable(_$VergerDatabase db) =>
+      db.items.createAlias('item_links__target_id__items__id');
+
+  $$ItemsTableProcessedTableManager get targetId {
+    final $_column = $_itemColumn<String>('target_id')!;
+
+    final manager = $$ItemsTableTableManager(
+      $_db,
+      $_db.items,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_targetIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $$ItemLinksTableFilterComposer
+    extends Composer<_$VergerDatabase, $ItemLinksTable> {
+  $$ItemLinksTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnWithTypeConverterFilters<ItemLinkType, ItemLinkType, String> get type =>
+      $composableBuilder(
+        column: $table.type,
+        builder: (column) => ColumnWithTypeConverterFilters(column),
+      );
+
+  $$ItemsTableFilterComposer get itemId {
+    final $$ItemsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.itemId,
+      referencedTable: $db.items,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ItemsTableFilterComposer(
+            $db: $db,
+            $table: $db.items,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$ItemsTableFilterComposer get targetId {
+    final $$ItemsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.targetId,
+      referencedTable: $db.items,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ItemsTableFilterComposer(
+            $db: $db,
+            $table: $db.items,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$ItemLinksTableOrderingComposer
+    extends Composer<_$VergerDatabase, $ItemLinksTable> {
+  $$ItemLinksTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get type => $composableBuilder(
+    column: $table.type,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $$ItemsTableOrderingComposer get itemId {
+    final $$ItemsTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.itemId,
+      referencedTable: $db.items,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ItemsTableOrderingComposer(
+            $db: $db,
+            $table: $db.items,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$ItemsTableOrderingComposer get targetId {
+    final $$ItemsTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.targetId,
+      referencedTable: $db.items,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ItemsTableOrderingComposer(
+            $db: $db,
+            $table: $db.items,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$ItemLinksTableAnnotationComposer
+    extends Composer<_$VergerDatabase, $ItemLinksTable> {
+  $$ItemLinksTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumnWithTypeConverter<ItemLinkType, String> get type =>
+      $composableBuilder(column: $table.type, builder: (column) => column);
+
+  $$ItemsTableAnnotationComposer get itemId {
+    final $$ItemsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.itemId,
+      referencedTable: $db.items,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ItemsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.items,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$ItemsTableAnnotationComposer get targetId {
+    final $$ItemsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.targetId,
+      referencedTable: $db.items,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ItemsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.items,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$ItemLinksTableTableManager
+    extends
+        RootTableManager<
+          _$VergerDatabase,
+          $ItemLinksTable,
+          ItemLinkRow,
+          $$ItemLinksTableFilterComposer,
+          $$ItemLinksTableOrderingComposer,
+          $$ItemLinksTableAnnotationComposer,
+          $$ItemLinksTableCreateCompanionBuilder,
+          $$ItemLinksTableUpdateCompanionBuilder,
+          (ItemLinkRow, $$ItemLinksTableReferences),
+          ItemLinkRow,
+          PrefetchHooks Function({bool itemId, bool targetId})
+        > {
+  $$ItemLinksTableTableManager(_$VergerDatabase db, $ItemLinksTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$ItemLinksTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$ItemLinksTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$ItemLinksTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> itemId = const Value.absent(),
+                Value<String> targetId = const Value.absent(),
+                Value<ItemLinkType> type = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => ItemLinksCompanion(
+                itemId: itemId,
+                targetId: targetId,
+                type: type,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String itemId,
+                required String targetId,
+                required ItemLinkType type,
+                Value<int> rowid = const Value.absent(),
+              }) => ItemLinksCompanion.insert(
+                itemId: itemId,
+                targetId: targetId,
+                type: type,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$ItemLinksTable, ItemLinkRow>(table),
+                  $$ItemLinksTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({itemId = false, targetId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (itemId) {
+                      state =
+                          state.withJoin(
+                                currentTable: table,
+                                currentColumn: table.itemId,
+                                referencedTable: $$ItemLinksTableReferences
+                                    ._itemIdTable(db),
+                                referencedColumn: $$ItemLinksTableReferences
+                                    ._itemIdTable(db)
+                                    .id,
+                              )
+                              as T;
+                    }
+                    if (targetId) {
+                      state =
+                          state.withJoin(
+                                currentTable: table,
+                                currentColumn: table.targetId,
+                                referencedTable: $$ItemLinksTableReferences
+                                    ._targetIdTable(db),
+                                referencedColumn: $$ItemLinksTableReferences
+                                    ._targetIdTable(db)
+                                    .id,
+                              )
+                              as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$ItemLinksTableProcessedTableManager =
+    ProcessedTableManager<
+      _$VergerDatabase,
+      $ItemLinksTable,
+      ItemLinkRow,
+      $$ItemLinksTableFilterComposer,
+      $$ItemLinksTableOrderingComposer,
+      $$ItemLinksTableAnnotationComposer,
+      $$ItemLinksTableCreateCompanionBuilder,
+      $$ItemLinksTableUpdateCompanionBuilder,
+      (ItemLinkRow, $$ItemLinksTableReferences),
+      ItemLinkRow,
+      PrefetchHooks Function({bool itemId, bool targetId})
+    >;
 
 class $VergerDatabaseManager {
   final _$VergerDatabase _db;
@@ -11609,4 +12344,6 @@ class $VergerDatabaseManager {
       $$PrerequisitesTableTableManager(_db, _db.prerequisites);
   $$BoardStrokesTableTableManager get boardStrokes =>
       $$BoardStrokesTableTableManager(_db, _db.boardStrokes);
+  $$ItemLinksTableTableManager get itemLinks =>
+      $$ItemLinksTableTableManager(_db, _db.itemLinks);
 }
