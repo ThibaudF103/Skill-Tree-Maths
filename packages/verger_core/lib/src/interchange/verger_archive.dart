@@ -5,6 +5,7 @@ import '../board/board_geometry.dart';
 import '../board/board_ink.dart';
 import '../domain/anchor.dart';
 import '../domain/item_kind.dart';
+import '../domain/item_link.dart';
 import '../domain/knowledge_item.dart';
 import '../domain/knowledge_node.dart';
 import '../domain/note.dart';
@@ -44,6 +45,7 @@ final class VergerArchive {
     this.resourceLinks = const [],
     this.prerequisites = const [],
     this.boardStrokes = const [],
+    this.links = const [],
     this.settings,
     this.title,
   });
@@ -88,6 +90,11 @@ final class VergerArchive {
 
   /// Écriture libre du tableau (sauvegarde seulement, jamais un paquet).
   final List<BoardStroke> boardStrokes;
+
+  /// Liens « cas de » et « voir aussi » entre connaissances de l'archive
+  /// (les prérequis sont dans [prerequisites]). Facultatifs, sans changer
+  /// la version : une version plus ancienne les ignore.
+  final List<ItemLink> links;
   final SchedulerSettings? settings;
 
   /// Nom lisible (ex. « Algèbre — exemple »).
@@ -151,6 +158,7 @@ final class VergerArchive {
                 : SchedulingState.fromJson((i['scheduling'] as Map).cast()),
             boardPosition: _point(i['board']),
             boardSize: _size(i['cardSize']),
+            isModel: i['model'] as bool? ?? false,
           ),
       ];
       final reviews = <ArchivedReview>[
@@ -274,6 +282,20 @@ final class VergerArchive {
         ],
         settings: settings,
         title: json['title'] as String?,
+        links: [
+          for (final l in list('links'))
+            (
+              fromId: l['from'] as String,
+              toId: l['to'] as String,
+              type: switch (l['type']) {
+                'caseOf' => ItemLinkType.caseOf,
+                'seeAlso' => ItemLinkType.seeAlso,
+                _ => throw ArchiveFormatException(
+                  'Type de lien inconnu : ${l['type']}',
+                ),
+              },
+            ).normalized,
+        ],
         boardStrokes: [
           for (final b in list('boardInk')) ?_boardStroke(b, date),
         ],
@@ -448,6 +470,26 @@ final class VergerArchive {
         throw const ArchiveFormatException('Prérequis vers un inconnu');
       }
     }
+    final models = {
+      for (final i in items)
+        if (i.isModel) i.id,
+    };
+    unique(links.map((l) => '${l.fromId} ${l.type.name} ${l.toId}'), 'Lien');
+    for (final l in links) {
+      if (l.type == ItemLinkType.prerequisite) {
+        throw const ArchiveFormatException('Prérequis rangé dans les liens');
+      }
+      if (!itemIds.contains(l.fromId) ||
+          !itemIds.contains(l.toId) ||
+          l.fromId == l.toId) {
+        throw const ArchiveFormatException('Lien vers un inconnu');
+      }
+      if (l.type == ItemLinkType.caseOf && !models.contains(l.toId)) {
+        throw const ArchiveFormatException(
+          '« Cas de » vers une carte qui n\'est pas un modèle',
+        );
+      }
+    }
     if (PrerequisiteGraph(prerequisites).order(itemIds.toList()) == null) {
       throw const ArchiveFormatException('Cycle dans les prérequis');
     }
@@ -509,6 +551,7 @@ final class VergerArchive {
           'board': ?(i.boardPosition == null
               ? null
               : [i.boardPosition!.x, i.boardPosition!.y]),
+          if (i.isModel) 'model': true,
           'cardSize': ?(i.boardSize == null
               ? null
               : [i.boardSize!.width, i.boardSize!.height]),
@@ -587,6 +630,11 @@ final class VergerArchive {
       for (final p in prerequisites)
         {'itemId': p.itemId, 'requiresId': p.requiresId},
     ],
+    if (links.isNotEmpty)
+      'links': [
+        for (final l in links)
+          {'from': l.fromId, 'to': l.toId, 'type': l.type.name},
+      ],
     if (boardStrokes.isNotEmpty)
       'boardInk': [
         for (final b in boardStrokes)

@@ -19,6 +19,7 @@ final class KnowledgeItem {
     this.scheduling = SchedulingState.initial,
     this.boardPosition,
     this.boardSize,
+    this.isModel = false,
   });
 
   final String id;
@@ -53,4 +54,9 @@ final class KnowledgeItem {
   /// Taille de la carte, tirée de sa partie écrite (écriture manuscrite) ;
   /// `null` : taille par défaut.
   final BoardSize? boardSize;
+
+  /// Carte « modèle » : un modèle mathématique commun à plusieurs notions
+  /// (oscillateur harmonique, conservation du flux…), cible des liens
+  /// « cas de ». Indépendant du type (définition, énoncé…).
+  final bool isModel;
 }

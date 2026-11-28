@@ -1,6 +1,7 @@
 /// Logique métier du Verger, indépendante de Flutter et de la persistance.
 library;
 
+export 'src/board/board_arrows.dart';
 export 'src/board/board_geometry.dart';
 export 'src/board/board_ink.dart';
 export 'src/board/board_layout.dart';
@@ -15,6 +16,7 @@ export 'src/exercises/worksheet.dart';
 export 'src/domain/ids.dart';
 export 'src/domain/ink.dart';
 export 'src/domain/item_kind.dart';
+export 'src/domain/item_link.dart';
 export 'src/domain/knowledge_item.dart';
 export 'src/domain/knowledge_node.dart';
 export 'src/domain/note.dart';
