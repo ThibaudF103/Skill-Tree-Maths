@@ -270,4 +270,139 @@ void main() {
     await settle(tester);
     await unmountTestApp(tester);
   });
+
+  testWidgets('retirer le statut de modèle : confirmation, puis « Annuler »', (
+    tester,
+  ) async {
+    final store = await pumpTestApp(tester, seed: seed);
+    await tester.tap(find.text('Arbres'));
+    await settle(tester);
+    await tester.tap(find.text('Mécanique').first);
+    await settle(tester);
+    await tester.tap(find.text('Oscillateur harmonique'));
+    await settle(tester);
+    final toggle = find.widgetWithText(SwitchListTile, 'Carte modèle');
+    await tester.scrollUntilVisible(
+      toggle,
+      300,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await settle(tester);
+    await tester.tap(toggle);
+    await settle(tester);
+    expect(
+      find.text('Retirer le statut de modèle supprimera 1 lien « cas de ».'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Retirer'));
+    await settle(tester);
+    expect(await tester.runAsync(store.links), isEmpty);
+    await tester.tap(find.text('Annuler'));
+    await settle(tester);
+    expect(await tester.runAsync(store.links), hasLength(1));
+    final model = await itemNamed(tester, store, 'Oscillateur harmonique');
+    expect(model.isModel, isTrue);
+    await unmountTestApp(tester);
+  });
+
+  testWidgets('un pincement pendant le tracé d\'un lien l\'annule', (
+    tester,
+  ) async {
+    final store = await openBoard(tester);
+    await tester.tap(find.text('Édition'));
+    await settle(tester);
+    final spring = await itemNamed(tester, store, 'Masse-ressort');
+    final model = await itemNamed(tester, store, 'Oscillateur harmonique');
+    final from = tester.getCenter(
+      find.byKey(BoardCanvas.connectorKey(spring.id)),
+    );
+    final to = cardOnScreen(tester, model.id).center;
+    final first = await tester.startGesture(from);
+    await tester.pump();
+    await first.moveTo(Offset.lerp(from, to, 0.5)!);
+    await tester.pump();
+    final second = await tester.startGesture(from + const Offset(0, 200));
+    await tester.pump();
+    await first.moveTo(to);
+    await second.moveTo(from + const Offset(0, 260));
+    await tester.pump();
+    await first.up();
+    await second.up();
+    await settle(tester);
+    expect(find.byType(SimpleDialog), findsNothing);
+    expect(await tester.runAsync(store.links), hasLength(1));
+    await unmountTestApp(tester);
+  });
+
+  testWidgets('une flèche qui traverse un bandeau de titre laisse le toucher '
+      'au titre', (tester) async {
+    tester.view.physicalSize = const Size(1000, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final t = DateTime.utc(2026, 11, 2);
+    final nodes = [
+      KnowledgeNode(id: 'r', title: 'Optique', sortIndex: 0, createdAt: t),
+      KnowledgeNode(id: 's', title: 'Ondes', sortIndex: 1, createdAt: t),
+    ];
+    KnowledgeItem card(String id, String node) => KnowledgeItem(
+      id: id,
+      nodeId: node,
+      kind: ItemKind.definition,
+      title: id,
+      createdAt: t,
+      updatedAt: t,
+    );
+    final items = [card('a', 'r'), card('b', 's')];
+    // « Ondes » au-dessus d'« Optique » : la flèche de a (en bas) vers b
+    // (en haut) traverse le bandeau de titre d'« Optique ».
+    const layout = BoardLayout(
+      regions: {
+        'r': BoardRect(0, 0, 1000, 600),
+        's': BoardRect(0, -700, 1000, 600),
+      },
+      cards: {'a': BoardPoint(40, 300), 'b': BoardPoint(40, -400)},
+      changedRegions: {},
+      changedCards: {},
+    );
+    final scene = BoardScene.build(nodes: nodes, items: items, layout: layout);
+    // « Optique » et le bas d'« Ondes » à l'écran.
+    final controller = TransformationController(
+      Matrix4.identity()
+        ..translateByDouble(scene.origin.dx + 100, scene.origin.dy + 400, 0, 1),
+    );
+    addTearDown(controller.dispose);
+    final opened = <String>[];
+    final tapped = <ItemLink>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: InteractiveViewer(
+            transformationController: controller,
+            constrained: false,
+            boundaryMargin: const EdgeInsets.all(double.infinity),
+            child: BoardCanvas(
+              scene: scene,
+              controller: controller,
+              viewport: const Size(1000, 700),
+              links: const [
+                (fromId: 'a', toId: 'b', type: ItemLinkType.seeAlso),
+              ],
+              onOpenNode: (n) => opened.add(n.id),
+              onArrowTap: tapped.add,
+            ),
+          ),
+        ),
+      ),
+    );
+    final r = tester.getRect(find.byKey(const ValueKey('region r')));
+    // Dans le bandeau d'« Optique », sur la flèche : le titre l'emporte.
+    await tester.tapAt(Offset(r.left + 150, r.top + 44));
+    await tester.pump();
+    expect(opened, ['r']);
+    expect(tapped, isEmpty);
+    // Hors des bandeaux, sur la flèche : la flèche est prise.
+    await tester.tapAt(Offset(r.left + 150, r.top - 80));
+    await tester.pump();
+    expect(tapped, hasLength(1));
+  });
 }

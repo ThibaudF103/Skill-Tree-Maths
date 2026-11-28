@@ -1388,21 +1388,57 @@ class VergerStore {
 
   // --- Liens typés et cartes modèles ---------------------------------------
 
-  /// Fait de [itemId] une carte modèle, ou non ; renvoie le nombre de liens
-  /// « cas de » retirés (ils n'ont de sens que vers un modèle).
-  Future<int> setModel(String itemId, bool isModel) =>
-      _db.transaction(() async {
+  /// Fait de [itemId] une carte modèle, ou non. Les liens « cas de » vers
+  /// une carte qui n'est plus un modèle sont retirés ([removed]) ;
+  /// l'annulation remet l'indicateur et ces liens.
+  Future<({int removed, Deletion undo})> setModel(
+    String itemId,
+    bool isModel,
+  ) => _db.transaction(() async {
+    final before = await item(itemId);
+    await (_db.update(_db.items)..where((i) => i.id.equals(itemId))).write(
+      ItemsCompanion(isModel: Value(isModel), updatedAt: Value(_now())),
+    );
+    final removed = await _dropOrphanCaseOf();
+    return (
+      removed: removed.length,
+      undo: Deletion._(() async {
+        if (before == null || await item(itemId) == null) {
+          throw StateError('La connaissance a été supprimée.');
+        }
         await (_db.update(_db.items)..where((i) => i.id.equals(itemId))).write(
-          ItemsCompanion(isModel: Value(isModel), updatedAt: Value(_now())),
+          ItemsCompanion(isModel: Value(before.isModel)),
         );
-        if (isModel) return 0;
-        return (_db.delete(_db.itemLinks)..where(
+        await _insertLinks([for (final row in removed) _toLink2(row)]);
+      }),
+    );
+  });
+
+  /// Retire les liens « cas de » dont la cible n'est pas (ou plus) une
+  /// carte modèle ; renvoie les lignes retirées. Appelé par tout ce qui
+  /// peut retirer l'indicateur (fiche, import d'un paquet, restauration).
+  Future<List<ItemLinkRow>> _dropOrphanCaseOf() async {
+    final models = _db.selectOnly(_db.items)
+      ..addColumns([_db.items.id])
+      ..where(_db.items.isModel.equals(true));
+    final orphans =
+        await (_db.select(_db.itemLinks)..where(
               (l) =>
-                  l.targetId.equals(itemId) &
-                  l.type.equalsValue(ItemLinkType.caseOf),
+                  l.type.equalsValue(ItemLinkType.caseOf) &
+                  l.targetId.isNotInQuery(models),
             ))
-            .go();
-      });
+            .get();
+    for (final row in orphans) {
+      await (_db.delete(_db.itemLinks)..where(
+            (l) =>
+                l.itemId.equals(row.itemId) &
+                l.targetId.equals(row.targetId) &
+                l.type.equalsValue(row.type),
+          ))
+          .go();
+    }
+    return orphans;
+  }
 
   /// Tous les liens entre connaissances, prérequis compris.
   Future<List<ItemLink>> links() => _db.transaction(
@@ -1909,6 +1945,7 @@ class VergerStore {
         }
         await _insertPrerequisites(archive.prerequisites);
         await _insertLinks(archive.links);
+        await _dropOrphanCaseOf();
         for (final stroke in archive.boardStrokes) {
           await _db.into(_db.boardStrokes).insert(_strokeRow(stroke));
         }
@@ -2435,6 +2472,9 @@ class VergerStore {
             ),
           );
     }
+    // Une connaissance qui n'est plus un modèle (selon le paquet) perd ses
+    // « cas de » : l'ensemble reste cohérent (et sauvegardable).
+    await _dropOrphanCaseOf();
     // Liens « cas de » / « voir aussi » : en remplaçant, ceux du paquet
     // remplacent les liens internes ; un « cas de » dont la cible n'est plus
     // un modèle est ignoré.

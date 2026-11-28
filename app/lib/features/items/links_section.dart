@@ -33,20 +33,40 @@ class _ModelLinksSectionState extends State<ModelLinksSection> {
     _nodes ??= store.watchNodes();
   }
 
+  /// Bascule « Carte modèle ». Retirer le statut supprime les liens « cas
+  /// de » vers la carte : confirmation demandée, puis « Annuler ».
   Future<void> _setModel(bool value) async {
     final store = AppScope.of(context).store;
     final messenger = ScaffoldMessenger.of(context);
-    final removed = await store.setModel(widget.item.id, value);
-    if (removed > 0) {
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            removed == 1
-                ? 'Un lien « cas de » retiré (ce n\'est plus un modèle).'
-                : '$removed liens « cas de » retirés (ce n\'est plus un '
-                      'modèle).',
-          ),
-        ),
+    if (!value) {
+      final cases = (await store.links())
+          .where(
+            (l) => l.type == ItemLinkType.caseOf && l.toId == widget.item.id,
+          )
+          .length;
+      if (cases > 0) {
+        if (!mounted) return;
+        final ok = await confirmDestructive(
+          context,
+          title: 'Retirer le statut de modèle ?',
+          message: cases == 1
+              ? 'Retirer le statut de modèle supprimera 1 lien « cas de ».'
+              : 'Retirer le statut de modèle supprimera $cases liens '
+                    '« cas de ».',
+          confirm: 'Retirer',
+        );
+        if (!ok) return;
+      }
+    }
+    final result = await store.setModel(widget.item.id, value);
+    if (result.removed > 0) {
+      showUndoSnackBar(
+        messenger,
+        message: result.removed == 1
+            ? 'Statut de modèle retiré, 1 lien « cas de » supprimé'
+            : 'Statut de modèle retiré, ${result.removed} liens « cas de » '
+                  'supprimés',
+        onUndo: () => store.undoDeletion(result.undo),
       );
     }
   }

@@ -552,6 +552,17 @@ class _BoardCanvasState extends State<BoardCanvas> {
                 onTap: widget.onArrowTap,
                 color: Theme.of(context).colorScheme.onSurfaceVariant,
                 selectedColor: Theme.of(context).colorScheme.primary,
+                // Les bandeaux de titre gardent leurs touchers (ouvrir le
+                // nœud, saisir la région).
+                titleBands: [
+                  for (final r in regions)
+                    Rect.fromLTWH(
+                      regionRect(r).left,
+                      regionRect(r).top,
+                      regionRect(r).width,
+                      scene.config.titleBand(r.depth),
+                    ),
+                ],
               ),
             ),
           // Édition : bandeau de titre à saisir pour déplacer la région.
@@ -1312,8 +1323,11 @@ class _ArrowLayer extends LeafRenderObjectWidget {
     required this.onTap,
     required this.color,
     required this.selectedColor,
+    this.titleBands = const [],
   });
 
+  /// Zones où un toucher ne sélectionne pas de flèche.
+  final List<Rect> titleBands;
   final Color color;
   final Color selectedColor;
   final List<BoardArrow> arrows;
@@ -1336,7 +1350,33 @@ class _RenderArrows extends RenderBox {
   _ArrowLayer _widget;
   set widget(_ArrowLayer value) {
     _widget = value;
+    _grid = null;
     markNeedsPaint();
+  }
+
+  /// Grille des flèches par case de [_cell] unités : un toucher (ou un
+  /// survol de souris) ne teste que les flèches de sa case.
+  Map<(int, int), List<BoardArrow>>? _grid;
+  static const _cell = 256.0;
+
+  Map<(int, int), List<BoardArrow>> get _cells {
+    final cached = _grid;
+    if (cached != null) return cached;
+    final reach = 14 / _widget.scale;
+    final grid = <(int, int), List<BoardArrow>>{};
+    for (final a in _widget.arrows) {
+      final b = a.bounds.inflate(reach);
+      for (var x = (b.x / _cell).floor(); x <= (b.right / _cell).floor(); x++) {
+        for (
+          var y = (b.y / _cell).floor();
+          y <= (b.bottom / _cell).floor();
+          y++
+        ) {
+          (grid[(x, y)] ??= []).add(a);
+        }
+      }
+    }
+    return _grid = grid;
   }
 
   final _tap = TapGestureRecognizer();
@@ -1354,7 +1394,9 @@ class _RenderArrows extends RenderBox {
     final reach = 14 / _widget.scale;
     BoardArrow? best;
     var bestDistance = reach;
-    for (final a in _widget.arrows) {
+    final near =
+        _cells[((p.dx / _cell).floor(), (p.dy / _cell).floor())] ?? const [];
+    for (final a in near) {
       if (!a.bounds.inflate(reach).containsPoint(at)) continue;
       final d = a.distanceTo(at);
       if (d <= bestDistance) {
@@ -1367,7 +1409,9 @@ class _RenderArrows extends RenderBox {
 
   @override
   bool hitTestSelf(Offset position) =>
-      _widget.onTap != null && _arrowAt(position) != null;
+      _widget.onTap != null &&
+      !_widget.titleBands.any((band) => band.contains(position)) &&
+      _arrowAt(position) != null;
 
   @override
   void handleEvent(PointerEvent event, BoxHitTestEntry entry) {

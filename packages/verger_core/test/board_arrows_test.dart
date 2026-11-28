@@ -119,6 +119,33 @@ void main() {
       expect(back.links, archive.links);
     });
 
+    test('à la lecture, un lien inutilisable est écarté et compté, jamais '
+        'bloquant', () {
+      final json =
+          jsonDecode(
+                jsonEncode(
+                  VergerArchive(
+                    nodes: [node],
+                    items: [model, pendulum, spring],
+                  ).toJson(),
+                ),
+              )
+              as Map;
+      json['links'] = [
+        {'from': 'p', 'to': 'm', 'type': 'caseOf'},
+        {'from': 'p', 'to': 'r', 'type': 'caseOf'},
+        {'from': 'p', 'to': 'absente', 'type': 'seeAlso'},
+        {'from': 'p', 'to': 'r', 'type': 'nouveauType'},
+        {'from': 'p', 'to': 'm', 'type': 'caseOf'},
+        {'from': 3, 'to': 'm', 'type': 'seeAlso'},
+      ];
+      final archive = VergerArchive.fromJson(json.cast());
+      expect(archive.links, [
+        (fromId: 'p', toId: 'm', type: ItemLinkType.caseOf),
+      ]);
+      expect(archive.droppedLinks, 5);
+    });
+
     test('refuse un « cas de » vers une carte qui n\'est pas un modèle, un '
         'lien inconnu ou en double', () {
       for (final bad in <List<ItemLink>>[

@@ -1044,8 +1044,12 @@ class _BoardPageState extends State<BoardPage> {
       _touches.add(event.pointer);
       // Paume posée pendant l'écriture : ignorée.
       if (_pens.isNotEmpty) return;
-      // Deuxième doigt : pincer et déplacer la vue l'emportent.
-      if (_touches.length > 1) _cancelGesture();
+      // Deuxième doigt : pincer et déplacer la vue l'emportent (sur un
+      // déplacement comme sur un lien en cours de tracé).
+      if (_touches.length > 1) {
+        _cancelGesture();
+        _cancelLink();
+      }
       return;
     }
     _pens.add(event.pointer);
