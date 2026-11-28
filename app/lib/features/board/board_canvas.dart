@@ -1,11 +1,13 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:verger_core/verger_core.dart';
 
 import '../../ui/item_glyph.dart';
 import '../../ui/labels.dart';
 import '../../ui/math_text.dart';
+import '../notes/ink_view.dart';
 
 /// Niveau de détail du tableau selon le zoom (zoom sémantique).
 enum BoardDetail {
@@ -57,10 +59,14 @@ class SceneCard {
     required this.rect,
     required this.mastery,
     required this.color,
+    this.ink,
   });
 
   final KnowledgeItem item;
   final Rect rect;
+
+  /// Partie écrite à la main (montrée de près), s'il y en a une.
+  final InkDrawing? ink;
 
   /// Maîtrise entre 0 et 1 (0 pour une connaissance nouvelle).
   final double mastery;
@@ -73,6 +79,7 @@ class BoardScene {
   BoardScene._({
     required this.regions,
     required this.cards,
+    required this.strokes,
     required this.origin,
     required this.size,
     required this.config,
@@ -103,6 +110,8 @@ class BoardScene {
     required BoardLayout layout,
     BoardLayoutConfig config = const BoardLayoutConfig(),
     double Function(KnowledgeItem item)? mastery,
+    Map<String, InkDrawing> writtenInk = const {},
+    List<BoardStroke> strokes = const [],
   }) {
     final byId = {for (final n in nodes) n.id: n};
     final roots =
@@ -131,7 +140,12 @@ class BoardScene {
       return depth[n.id] = d;
     }
 
-    final bounds = layout.bounds ?? const BoardRect(0, 0, 0, 0);
+    // L'écriture libre fait partie du tableau.
+    var bounds = layout.bounds;
+    for (final s in strokes) {
+      bounds = bounds == null ? s.bounds : bounds.union(s.bounds);
+    }
+    bounds ??= const BoardRect(0, 0, 0, 0);
     final origin = Offset(
       math.min(0, bounds.x) - margin,
       math.min(0, bounds.y) - margin,
@@ -154,14 +168,22 @@ class BoardScene {
         if (layout.cards[i.id] case final p? when colorOf.containsKey(i.nodeId))
           SceneCard(
             item: i,
-            rect: local(BoardRect.at(p, config.cardWidth, config.cardHeight)),
+            rect: local(
+              BoardRect.at(
+                p,
+                i.boardSize?.width ?? config.cardWidth,
+                i.boardSize?.height ?? config.cardHeight,
+              ),
+            ),
             mastery: mastery?.call(i) ?? 0,
             color: colorOf[i.nodeId]!,
+            ink: writtenInk[i.id],
           ),
     ];
     return BoardScene._(
       regions: regions,
       cards: cards,
+      strokes: strokes,
       origin: origin,
       size: Size(
         bounds.right - origin.dx + margin,
@@ -175,6 +197,9 @@ class BoardScene {
   /// dessinées par-dessus.
   final List<SceneRegion> regions;
   final List<SceneCard> cards;
+
+  /// Écriture libre (coordonnées du tableau).
+  final List<BoardStroke> strokes;
   final Offset origin;
   final Size size;
   final BoardLayoutConfig config;
@@ -305,7 +330,23 @@ class BoardCanvas extends StatefulWidget {
     this.editing = false,
     this.drag,
     this.onEditDown,
+    this.liveStroke,
+    this.lasso,
+    this.selectedStrokes = const {},
+    this.hiddenStrokes = const {},
   });
+
+  /// Trait en cours d'écriture, en coordonnées du tableau.
+  final ValueListenable<InkStroke?>? liveStroke;
+
+  /// Lasso en cours (coordonnées du tableau).
+  final ValueListenable<List<InkVertex>>? lasso;
+
+  /// Traits pris au lasso (mis en évidence).
+  final Set<String> selectedStrokes;
+
+  /// Traits gommés, pas encore retirés de la base.
+  final Set<String> hiddenStrokes;
 
   /// Mode édition : cartes, bandeaux de titre et poignées saisissables.
   final bool editing;
@@ -494,6 +535,31 @@ class _BoardCanvasState extends State<BoardCanvas> {
                   ),
                 ),
               ),
+          // Écriture libre, au-dessus des cartes : seule la partie visible.
+          Positioned.fill(
+            key: const ValueKey('strokes'),
+            child: IgnorePointer(
+              child: CustomPaint(
+                painter: _StrokesPainter(
+                  [
+                    for (final s in scene.strokes)
+                      if (!widget.hiddenStrokes.contains(s.id) &&
+                          _local(s.bounds, scene.origin).overlaps(view.area))
+                        s,
+                  ],
+                  scene.origin,
+                  widget.selectedStrokes,
+                  Theme.of(context).colorScheme.primary,
+                ),
+                foregroundPainter: _LiveInkPainter(
+                  widget.liveStroke,
+                  widget.lasso,
+                  scene.origin,
+                  Theme.of(context).colorScheme.primary,
+                ),
+              ),
+            ),
+          ),
           if (far)
             for (final r in regions)
               if (_FarLabel.fits(r, view.scale))
@@ -804,6 +870,48 @@ class BoardCard extends StatelessWidget {
   final bool latex;
   final VoidCallback? onTap;
 
+  /// De près, une carte écrite à la main : titre sur une ligne, puis
+  /// l'écriture à l'échelle de la carte.
+  Widget _inked(InkDrawing ink, ThemeData theme, TextStyle style) {
+    final item = card.item;
+    final b = ink.bounds;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            ItemGlyph(
+              family: item.kind.family,
+              stage: GrowthStage.of(item.scheduling),
+              size: 20,
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                item.title.replaceAll(r'$', ''),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: style.copyWith(fontWeight: FontWeight.w600),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        if (b != null)
+          Expanded(
+            child: FittedBox(
+              fit: BoxFit.contain,
+              child: SizedBox(
+                width: b.right + b.left,
+                height: b.bottom + b.top,
+                child: CustomPaint(painter: InkPainter(ink: ink, scale: 1)),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -825,48 +933,50 @@ class BoardCard extends StatelessWidget {
         ),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(8, 8, 10, 6),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              ItemGlyph(
-                family: item.kind.family,
-                stage: GrowthStage.of(item.scheduling),
-                size: 28,
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Column(
+          child: latex && card.ink != null
+              ? _inked(card.ink!, theme, style)
+              : Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: ClipRect(
-                        child: OverflowBox(
-                          alignment: Alignment.topLeft,
-                          maxHeight: double.infinity,
-                          child: latex
-                              ? MathText(item.title, style: style)
-                              : Text(
-                                  item.title.replaceAll(r'$', ''),
-                                  style: style,
-                                  maxLines: 3,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                        ),
-                      ),
+                    ItemGlyph(
+                      family: item.kind.family,
+                      stage: GrowthStage.of(item.scheduling),
+                      size: 28,
                     ),
-                    Text(
-                      item.typeLabel,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: scheme.outline,
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: ClipRect(
+                              child: OverflowBox(
+                                alignment: Alignment.topLeft,
+                                maxHeight: double.infinity,
+                                child: latex
+                                    ? MathText(item.title, style: style)
+                                    : Text(
+                                        item.title.replaceAll(r'$', ''),
+                                        style: style,
+                                        maxLines: 3,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                              ),
+                            ),
+                          ),
+                          Text(
+                            item.typeLabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: scheme.outline,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],
                 ),
-              ),
-            ],
-          ),
         ),
       ),
     );
@@ -896,4 +1006,105 @@ class _BlocksPainter extends CustomPainter {
   @override
   bool shouldRepaint(_BlocksPainter old) =>
       old.cards != cards || old.scheme != scheme;
+}
+
+Rect _local(BoardRect r, Offset origin) =>
+    Rect.fromLTWH(r.x - origin.dx, r.y - origin.dy, r.width, r.height);
+
+/// Écriture libre du tableau (traits visibles), traits pris au lasso mis
+/// en évidence.
+class _StrokesPainter extends CustomPainter {
+  _StrokesPainter(this.strokes, this.origin, this.selected, this.accent);
+
+  final List<BoardStroke> strokes;
+  final Offset origin;
+  final Set<String> selected;
+  final Color accent;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (strokes.isEmpty) return;
+    canvas.save();
+    canvas.translate(-origin.dx, -origin.dy);
+    final halo = Paint()
+      ..color = accent.withValues(alpha: 0.25)
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    for (final s in strokes) {
+      if (!selected.contains(s.id) || s.stroke.points.length < 2) continue;
+      final a = s.absolute;
+      final path = Path()..moveTo(a.points.first.x, a.points.first.y);
+      for (final p in a.points.skip(1)) {
+        path.lineTo(p.x, p.y);
+      }
+      canvas.drawPath(path, halo..strokeWidth = a.width * 4 + 8);
+    }
+    InkPainter(
+      ink: InkDrawing([for (final s in strokes) s.absolute]),
+      scale: 1,
+    ).paint(canvas, size);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_StrokesPainter old) =>
+      old.strokes.length != strokes.length ||
+      !_sameIds(old.strokes, strokes) ||
+      old.origin != origin ||
+      old.selected != selected ||
+      old.accent != accent;
+
+  static bool _sameIds(List<BoardStroke> a, List<BoardStroke> b) {
+    for (var i = 0; i < a.length; i++) {
+      if (a[i].id != b[i].id) return false;
+    }
+    return true;
+  }
+}
+
+/// Trait en cours et lasso, redessinés à chaque point sans reconstruire.
+class _LiveInkPainter extends CustomPainter {
+  _LiveInkPainter(this.stroke, this.lasso, this.origin, this.accent)
+    : super(repaint: Listenable.merge([?stroke, ?lasso]));
+
+  final ValueListenable<InkStroke?>? stroke;
+  final ValueListenable<List<InkVertex>>? lasso;
+  final Offset origin;
+  final Color accent;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.translate(-origin.dx, -origin.dy);
+    final live = stroke?.value;
+    if (live != null) {
+      InkPainter(
+        ink: InkDrawing.empty,
+        scale: 1,
+        current: live,
+      ).paint(canvas, size);
+    }
+    final points = lasso?.value ?? const [];
+    if (points.length > 1) {
+      final path = Path()..moveTo(points.first.x, points.first.y);
+      for (final p in points.skip(1)) {
+        path.lineTo(p.x, p.y);
+      }
+      path.close();
+      canvas.drawPath(path, Paint()..color = accent.withValues(alpha: 0.08));
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = accent
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2,
+      );
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_LiveInkPainter old) =>
+      old.stroke != stroke || old.lasso != lasso || old.origin != origin;
 }

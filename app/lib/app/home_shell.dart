@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:verger_core/verger_core.dart';
 
+import '../features/board/board_focus.dart';
 import '../features/board/board_page.dart';
 import '../features/documents/documents_page.dart';
 import '../features/orchard/orchard_page.dart';
@@ -61,6 +62,7 @@ class _HomeShellState extends State<HomeShell> {
   @override
   void initState() {
     super.initState();
+    boardFocus.addListener(_focusBoard);
     WidgetsBinding.instance.addPostFrameCallback((_) => _resume());
   }
 
@@ -82,6 +84,18 @@ class _HomeShellState extends State<HomeShell> {
     final index = _destinations.indexWhere((d) => d.id == tab);
     if (!_chosen && index >= 0) setState(() => _index = index);
     await scope.resume?.restore(navigator);
+  }
+
+  @override
+  void dispose() {
+    boardFocus.removeListener(_focusBoard);
+    super.dispose();
+  }
+
+  /// « Voir sur le tableau » : l'onglet « Tableau » se centre sur la carte.
+  void _focusBoard() {
+    if (boardFocus.value == null) return;
+    _select(_destinations.indexWhere((d) => d.id == _board));
   }
 
   void _select(int index) {
