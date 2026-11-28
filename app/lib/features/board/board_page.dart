@@ -82,6 +82,15 @@ class _BoardPageState extends State<BoardPage> {
 
   /// Doigts (ou pointeurs) posés sur le tableau.
   final _pointers = <int>{};
+
+  /// Doigts posés (une paume compte comme un doigt).
+  final _touches = <int>{};
+
+  /// Stylets et souris posés : tant qu'il y en a un, les doigts (la paume
+  /// posée) sont ignorés.
+  final _pens = <int>{};
+
+  static bool _isTouch(PointerEvent e) => e.kind == PointerDeviceKind.touch;
   final _canvasKey = GlobalKey();
 
   /// Une modification est en cours d'enregistrement : pas de nouveau geste
@@ -135,6 +144,11 @@ class _BoardPageState extends State<BoardPage> {
       final ids = {for (final s in strokes) s.id};
       _strokes = strokes;
       _erased.retainAll(ids);
+      final pending = _pendingLive;
+      if (pending != null && ids.contains(pending.id)) {
+        _pendingLive = null;
+        _clearLive(pending.live);
+      }
       _selected = _selected.intersection(ids);
       _rebuild();
     });
@@ -409,7 +423,7 @@ class _BoardPageState extends State<BoardPage> {
           return;
         }
         g.points.add((x: at.x, y: at.y, pressure: pressure));
-        _liveStroke.value = InkStroke(
+        _liveStroke.value = g.live = InkStroke(
           points: List.of(g.points),
           color: inkColors.first.color,
           width: _strokeWidth,
@@ -421,7 +435,10 @@ class _BoardPageState extends State<BoardPage> {
         final radius = 10 / g.matrix.getMaxScaleOnAxis();
         final hit = {
           for (final s in _strokes)
-            if (!_erased.contains(s.id) && s.absolute.hits(at.x, at.y, radius))
+            // D'abord le rectangle englobant (peu coûteux), puis le trait.
+            if (!_erased.contains(s.id) &&
+                s.bounds.inflate(radius).containsPoint(at) &&
+                s.absolute.hits(at.x, at.y, radius))
               s.id,
         };
         if (hit.isNotEmpty) {
@@ -445,15 +462,24 @@ class _BoardPageState extends State<BoardPage> {
       case _InkMode.write:
         if (g.points.isEmpty) return;
         try {
-          await store.addBoardStroke(
+          final saved = await store.addBoardStroke(
             InkStroke(
               points: List.unmodifiable(g.points),
               color: inkColors.first.color,
               width: _strokeWidth,
             ),
           );
-        } finally {
-          _liveStroke.value = null;
+          // Le trait en cours reste affiché jusqu'à ce que l'écriture
+          // enregistrée le montre (pas de trou) ; un nouveau trait
+          // commencé entre-temps n'est pas effacé.
+          if (_strokes.any((s) => s.id == saved.id)) {
+            _clearLive(g.live);
+          } else {
+            _pendingLive = (id: saved.id, live: g.live);
+          }
+        } catch (e) {
+          _clearLive(g.live);
+          messenger.showSnackBar(SnackBar(content: Text(_errorMessage(e))));
         }
       case _InkMode.lasso:
         final polygon = [for (final p in g.points) (x: p.x, y: p.y)];
@@ -480,10 +506,18 @@ class _BoardPageState extends State<BoardPage> {
     }
   }
 
+  /// Trait enregistré dont l'affichage attend l'écriture relue.
+  ({String id, InkStroke? live})? _pendingLive;
+
+  /// Retire le trait en cours affiché s'il est encore [live].
+  void _clearLive(InkStroke? live) {
+    if (identical(_liveStroke.value, live)) _liveStroke.value = null;
+  }
+
   void _cancelInk() {
     final g = _ink;
     if (g == null) return;
-    _liveStroke.value = null;
+    _clearLive(g.live);
     _lasso.value = const [];
     setState(() {
       _ink = null;
@@ -519,6 +553,21 @@ class _BoardPageState extends State<BoardPage> {
   /// région la plus profonde sous le centre de la sélection (« Non
   /// classées » hors de toute région) ; la carte prend la place des traits.
   Future<void> _createFromSelection() async {
+    if (_creating) return;
+    setState(() => _creating = true);
+    try {
+      await _createFromSelectionOnce();
+    } finally {
+      if (mounted) setState(() => _creating = false);
+    }
+  }
+
+  /// Une création en cours (dialogue ouvert ou enregistrement) : la barre
+  /// de la sélection est inactive, la même écriture ne devient pas deux
+  /// connaissances.
+  var _creating = false;
+
+  Future<void> _createFromSelectionOnce() async {
     final nodes = _nodes, items = _items, scene = _scene;
     final chosen = [
       for (final s in _strokes)
@@ -620,7 +669,11 @@ class _BoardPageState extends State<BoardPage> {
         _gesture != null ||
         _committing ||
         _awaitingGeneration != null ||
-        _pointers.isNotEmpty ||
+        // Un stylet n'est pas gêné par une paume posée ; un doigt ne
+        // commence rien pendant qu'un autre doigt ou un stylet est posé.
+        (_isTouch(event)
+            ? _touches.isNotEmpty || _pens.isNotEmpty
+            : _pens.isNotEmpty) ||
         nodes == null ||
         items == null ||
         (event.kind == PointerDeviceKind.mouse &&
@@ -646,13 +699,24 @@ class _BoardPageState extends State<BoardPage> {
   void _onPointerDown(PointerDownEvent event) {
     _pointers.add(event.pointer);
     if (_pointers.length == 1) _suppressTap = false;
-    // Deuxième doigt : pincer et déplacer la vue l'emportent.
-    if (_pointers.length > 1) {
-      _cancelGesture();
-      _cancelInk();
+    if (_isTouch(event)) {
+      _touches.add(event.pointer);
+      // Paume posée pendant l'écriture : ignorée.
+      if (_pens.isNotEmpty) return;
+      // Deuxième doigt : pincer et déplacer la vue l'emportent.
+      if (_touches.length > 1) _cancelGesture();
       return;
     }
-    if (_editing && _tool != BoardTool.move) _startInk(event);
+    _pens.add(event.pointer);
+    if (_pens.length == 1 && _editing && _tool != BoardTool.move) {
+      _startInk(event);
+    }
+  }
+
+  void _releasePointer(PointerEvent event) {
+    _pointers.remove(event.pointer);
+    _touches.remove(event.pointer);
+    _pens.remove(event.pointer);
   }
 
   void _onPointerMove(PointerMoveEvent event) {
@@ -677,7 +741,7 @@ class _BoardPageState extends State<BoardPage> {
   }
 
   void _onPointerUp(PointerUpEvent event) {
-    _pointers.remove(event.pointer);
+    _releasePointer(event);
     if (_ink?.pointer == event.pointer) {
       _endInk();
       return;
@@ -693,7 +757,7 @@ class _BoardPageState extends State<BoardPage> {
   }
 
   void _onPointerCancel(PointerCancelEvent event) {
-    _pointers.remove(event.pointer);
+    _releasePointer(event);
     if (_ink?.pointer == event.pointer) _cancelInk();
     if (_gesture?.pointer == event.pointer) _cancelGesture();
   }
@@ -1000,12 +1064,14 @@ class _BoardPageState extends State<BoardPage> {
                           spacing: 8,
                           children: [
                             FilledButton.icon(
-                              onPressed: _createFromSelection,
+                              onPressed: _creating
+                                  ? null
+                                  : _createFromSelection,
                               icon: const Icon(Icons.add_card),
                               label: const Text('Créer une connaissance'),
                             ),
                             OutlinedButton.icon(
-                              onPressed: _eraseSelection,
+                              onPressed: _creating ? null : _eraseSelection,
                               icon: const Icon(Icons.delete_outline),
                               label: const Text('Effacer'),
                             ),
@@ -1097,4 +1163,7 @@ class _InkGesture {
 
   /// Traits touchés par la gomme.
   final erased = <String>{};
+
+  /// Dernier état affiché du trait en cours.
+  InkStroke? live;
 }

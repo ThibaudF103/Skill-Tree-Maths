@@ -656,6 +656,42 @@ void main() {
       await store.close();
     });
 
+    test('un très grand trait (écrit de loin) est gardé, effaçable et '
+        'sauvegardé ; un trait illisible est refusé', () async {
+      final store = memoryStore();
+      final huge = InkStroke(
+        points: [
+          for (var k = 0; k <= 20; k++)
+            (x: 1000.0 + 300 * k, y: 500.0 + 40 * k, pressure: 0.5),
+        ],
+        color: 0xFF1F1F1F,
+        width: 12,
+      );
+      final saved = await store.addBoardStroke(huge);
+      expect(saved.bounds.width, greaterThan(6000));
+      expect((await store.boardStrokes()).single.absolute, huge);
+      final json = jsonEncode((await store.exportArchive()).toJson());
+      final copy = memoryStore();
+      await copy.restoreArchive(
+        VergerArchive.fromJson((jsonDecode(json) as Map).cast()),
+      );
+      expect((await copy.boardStrokes()).single.absolute, huge);
+      await store.deleteBoardStrokes([saved.id]);
+      expect(await store.boardStrokes(), isEmpty);
+      await expectLater(
+        store.addBoardStroke(
+          const InkStroke(
+            points: [(x: double.nan, y: 0, pressure: 0.5)],
+            color: 0,
+            width: 2,
+          ),
+        ),
+        throwsArgumentError,
+      );
+      await store.close();
+      await copy.close();
+    });
+
     test('depuis le tableau : placée, partie écrite en verso, traits '
         'retirés', () async {
       final (store, layout) = await laidOut();

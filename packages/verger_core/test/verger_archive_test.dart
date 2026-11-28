@@ -547,4 +547,40 @@ void main() {
     expect(again.boardStrokes.single.origin, const BoardPoint(4000, 2500));
     expect(again.boardStrokes.single.stroke, stroke.stroke);
   });
+
+  test('écriture du tableau mal formée ou hors bornes : ignorée', () {
+    Map<String, Object?> entry(String id, Object? x, {Object? ink}) => {
+      'id': id,
+      'x': x,
+      'y': 10,
+      'createdAt': t.toIso8601String(),
+      'ink':
+          ink ??
+          const InkDrawing([
+            InkStroke(
+              points: [
+                (x: 0, y: 0, pressure: 0.5),
+                (x: 5000, y: 20, pressure: 0.5),
+              ],
+              color: 0xFF000000,
+              width: 3,
+            ),
+          ]).toJson(),
+    };
+    final archive = VergerArchive.fromJson({
+      'format': 'verger',
+      'version': 7,
+      'nodes': const [],
+      'items': const [],
+      'boardInk': [
+        entry('bon', 12.5),
+        entry('texte', 'x'),
+        entry('loin', 1e12),
+        entry('encre', 3, ink: {'v': 9}),
+      ],
+    });
+    expect(archive.boardStrokes.map((b) => b.id), ['bon']);
+    // Un trait plus large qu'une page de note reste lisible.
+    expect(archive.boardStrokes.single.bounds.width, greaterThan(5000));
+  });
 }

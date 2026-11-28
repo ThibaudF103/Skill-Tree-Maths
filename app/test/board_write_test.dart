@@ -225,6 +225,9 @@ void main() {
     );
     NoteEditor.forgetMode();
     await openNote(tester, note, doc);
+    // Sélection faite dans le champ, qui a le focus.
+    await tester.tap(find.byType(TextField));
+    await tester.pump();
     final field = tester.widget<TextField>(find.byType(TextField));
     field.controller!.selection = const TextSelection(
       baseOffset: 0,
@@ -346,6 +349,119 @@ void main() {
     ))!.single;
     expect(written.ink!.strokes, hasLength(1));
     expect(written.ink!.bounds!.left, closeTo(20, 1e-6));
+    await unmountTestApp(tester);
+  });
+
+  testWidgets('une paume posée ne coupe ni n\'empêche l\'écriture', (
+    tester,
+  ) async {
+    final store = await openBoardTool(tester, 'Écrire');
+    final optique = await nodeNamed(tester, store, 'Optique');
+    final region = regionOnScreen(tester, optique.id);
+    final start = region.topLeft + const Offset(40, 100);
+
+    // Paume posée au milieu d'un trait.
+    final pen = await tester.startGesture(
+      start,
+      kind: PointerDeviceKind.stylus,
+    );
+    await tester.pump();
+    await pen.moveTo(start + const Offset(30, 5));
+    await tester.pump();
+    final palm = await tester.startGesture(
+      start + const Offset(200, 150),
+      pointer: 40,
+    );
+    await tester.pump();
+    await pen.moveTo(start + const Offset(60, 10));
+    await palm.moveTo(start + const Offset(220, 160));
+    await tester.pump();
+    await pen.up();
+    await settle(tester);
+    expect(await tester.runAsync(store.boardStrokes), hasLength(1));
+
+    // Paume déjà posée : le stylet écrit quand même.
+    await penStroke(tester, [
+      start + const Offset(0, 50),
+      start + const Offset(50, 60),
+    ]);
+    await palm.up();
+    await settle(tester);
+    expect(await tester.runAsync(store.boardStrokes), hasLength(2));
+    await unmountTestApp(tester);
+  });
+
+  testWidgets('l\'écriture en cours a son propre calque, à part des traits '
+      'enregistrés', (tester) async {
+    await openBoardTool(tester, 'Écrire');
+    for (final key in ['strokes', 'live ink']) {
+      expect(
+        find.descendant(
+          of: find.byKey(ValueKey(key)),
+          matching: find.byType(RepaintBoundary),
+        ),
+        findsOneWidget,
+        reason: key,
+      );
+    }
+    await unmountTestApp(tester);
+  });
+
+  testWidgets('deux appuis sur « Créer une connaissance » : une seule '
+      'création', (tester) async {
+    final store = await openBoardTool(tester, 'Écrire');
+    final optique = await nodeNamed(tester, store, 'Optique');
+    final start =
+        regionOnScreen(tester, optique.id).topLeft + const Offset(40, 100);
+    await penStroke(tester, [start, start + const Offset(50, 20)]);
+    await tester.tap(find.text('Lasso'));
+    await settle(tester);
+    await lassoAround(
+      tester,
+      Rect.fromLTRB(start.dx - 20, start.dy - 20, start.dx + 80, start.dy + 50),
+    );
+    await tester.tap(find.text('Créer une connaissance'));
+    await tester.tap(find.text('Créer une connaissance'), warnIfMissed: false);
+    await settle(tester);
+    expect(find.text('Partie écrite'), findsOneWidget);
+    await tester.tap(find.text('Créer'));
+    await settle(tester);
+    final items = (await tester.runAsync(store.allItems))!;
+    expect(
+      items.where((i) => i.title == 'Connaissance manuscrite'),
+      hasLength(1),
+    );
+    await unmountTestApp(tester);
+  });
+
+  testWidgets('note : une sélection sans le focus ne compte pas', (
+    tester,
+  ) async {
+    late Note note;
+    await pumpTestApp(
+      tester,
+      seed: (s) async {
+        await seed(s);
+        note = await s.createNote(body: 'Ancienne sélection ici');
+      },
+    );
+    NoteEditor.forgetMode();
+    await openNote(tester, note, null);
+    final field = tester.widget<TextField>(find.byType(TextField));
+    field.controller!.selection = const TextSelection(
+      baseOffset: 0,
+      extentOffset: 8,
+    );
+    field.focusNode!.unfocus();
+    await tester.pump();
+    await tester.ensureVisible(find.text('Créer une connaissance'));
+    await tester.tap(find.text('Créer une connaissance'));
+    await settle(tester);
+    // Toute la note devient le verso d'une nouvelle connaissance.
+    expect(find.text('Nouvelle connaissance'), findsOneWidget);
+    expect(find.text('Partie écrite'), findsNothing);
+    await tester.tap(find.text('Annuler'));
+    await settle(tester);
     await unmountTestApp(tester);
   });
 }

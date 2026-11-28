@@ -105,6 +105,10 @@ final class InkStroke {
   int get hashCode => Object.hash(color, width, tool, points.length);
 }
 
+/// Bornes des positions acceptées à la lecture d'une écriture : page d'une
+/// note, ou trait du tableau (bien plus étendu, écrit de loin).
+enum InkExtent { page, board }
+
 /// Sommet d'un lasso.
 typedef InkVertex = ({double x, double y});
 
@@ -250,7 +254,14 @@ final class InkDrawing {
   /// Lit le format compact ; refuse une version inconnue, un trait mal
   /// formé ou des valeurs aberrantes (épaisseur, pression, position hors
   /// bornes). Un trait sans point est ignoré.
-  factory InkDrawing.fromJson(Map<String, Object?> json) {
+  ///
+  /// [extent] : bornes des positions, la page d'une note par défaut ; un
+  /// trait du tableau (relatif à son coin) peut s'étendre jusqu'à
+  /// [boardExtent] unités.
+  factory InkDrawing.fromJson(
+    Map<String, Object?> json, {
+    InkExtent extent = InkExtent.page,
+  }) {
     if (json['v'] != 1 || json['strokes'] is! List) {
       throw const FormatException('Écriture manuscrite : format inconnu');
     }
@@ -271,9 +282,16 @@ final class InkDrawing {
           ),
       ];
       for (final p in points) {
-        if (!(p.x >= -pageWidth && p.x <= 2 * pageWidth) ||
-            !(p.y >= -pageWidth && p.y <= maxHeight) ||
-            !(p.pressure >= 0 && p.pressure <= 1)) {
+        final inside = switch (extent) {
+          InkExtent.page =>
+            p.x >= -pageWidth &&
+                p.x <= 2 * pageWidth &&
+                p.y >= -pageWidth &&
+                p.y <= maxHeight,
+          InkExtent.board =>
+            p.x.abs() <= boardExtent && p.y.abs() <= boardExtent,
+        };
+        if (!inside || !(p.pressure >= 0 && p.pressure <= 1)) {
           throw const FormatException('Point hors de la page');
         }
       }
@@ -291,6 +309,25 @@ final class InkDrawing {
     }
     return InkDrawing(strokes);
   }
+
+  /// Étendue maximale d'un trait du tableau, en unités du tableau.
+  static const double boardExtent = 1e7;
+
+  /// Vrai si le trait est enregistrable : des points finis, une épaisseur
+  /// et une pression dans les bornes, une étendue d'au plus [extent].
+  static bool isValidStroke(InkStroke s, {double extent = boardExtent}) =>
+      s.points.isNotEmpty &&
+      s.width > 0 &&
+      s.width <= maxStrokeWidth &&
+      s.points.every(
+        (p) =>
+            p.x.isFinite &&
+            p.y.isFinite &&
+            p.x.abs() <= extent &&
+            p.y.abs() <= extent &&
+            p.pressure >= 0 &&
+            p.pressure <= 1,
+      );
 
   /// Bornes acceptées à la lecture.
   static const double maxStrokeWidth = 100;

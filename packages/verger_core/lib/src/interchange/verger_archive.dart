@@ -275,18 +275,7 @@ final class VergerArchive {
         settings: settings,
         title: json['title'] as String?,
         boardStrokes: [
-          for (final b in list('boardInk'))
-            BoardStroke(
-              id: b['id'] as String,
-              origin: BoardPoint(
-                (b['x'] as num).toDouble(),
-                (b['y'] as num).toDouble(),
-              ),
-              stroke: InkDrawing.fromJson(
-                (b['ink'] as Map).cast(),
-              ).strokes.single,
-              createdAt: date(b['createdAt']),
-            ),
+          for (final b in list('boardInk')) ?_boardStroke(b, date),
         ],
       );
       archive.validate();
@@ -295,6 +284,35 @@ final class VergerArchive {
       rethrow;
     } catch (e) {
       throw ArchiveFormatException('Contenu invalide : $e');
+    }
+  }
+
+  /// Trait du tableau ; ignoré s'il est mal formé ou hors bornes (le reste
+  /// de la sauvegarde reste lisible).
+  static BoardStroke? _boardStroke(
+    Map<String, Object?> b,
+    DateTime Function(Object?) date,
+  ) {
+    final origin = _numbers([b['x'], b['y']], 2);
+    final id = b['id'];
+    if (origin == null || id is! String || b['ink'] is! Map) return null;
+    if (origin.any((v) => v.abs() > InkDrawing.boardExtent)) return null;
+    try {
+      final ink = InkDrawing.fromJson(
+        (b['ink'] as Map).cast(),
+        extent: InkExtent.board,
+      );
+      if (ink.strokes.length != 1) return null;
+      return BoardStroke(
+        id: id,
+        origin: BoardPoint(origin[0], origin[1]),
+        stroke: ink.strokes.single,
+        createdAt: date(b['createdAt']),
+      );
+    } on FormatException {
+      return null;
+    } on TypeError {
+      return null;
     }
   }
 

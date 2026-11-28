@@ -379,6 +379,7 @@ class NoteEditor extends StatefulWidget {
 
 class _NoteEditorState extends State<NoteEditor> {
   late final _text = TextEditingController(text: widget.note.body);
+  final _textFocus = FocusNode();
   late final _ink = InkEditorController(widget.note.ink ?? InkDrawing.empty);
 
   /// Dernier texte et dernière écriture enregistrés (la note reçue peut
@@ -461,12 +462,15 @@ class _NoteEditorState extends State<NoteEditor> {
     final saved = _flush();
     if (blank) saved.then((_) => store.deleteNoteIfBlank(id));
     _text.dispose();
+    _textFocus.dispose();
     _ink.dispose();
     super.dispose();
   }
 
-  /// Texte sélectionné (au clavier), vide sans sélection.
+  /// Texte sélectionné (au clavier), vide sans sélection : seulement tant
+  /// que le champ a le focus (une ancienne sélection ne compte pas).
   String get _selectedText {
+    if (!_textFocus.hasFocus) return '';
     final selection = _text.selection;
     if (!selection.isValid || selection.isCollapsed) return '';
     return selection.textInside(_text.text).trim();
@@ -676,6 +680,7 @@ class _NoteEditorState extends State<NoteEditor> {
         if (note.snapshot != null) const SizedBox(height: 12),
         TextField(
           controller: _text,
+          focusNode: _textFocus,
           inputFormatters: const [LatexAutoCloseFormatter()],
           autofocus: note.isBlank,
           minLines: 6,
@@ -756,10 +761,14 @@ class _NoteEditorState extends State<NoteEditor> {
             spacing: 8,
             runSpacing: 8,
             children: [
-              FilledButton.tonalIcon(
-                onPressed: _createItem,
-                icon: const Icon(Icons.add_circle_outline),
-                label: const Text('Créer une connaissance'),
+              // Toucher ce bouton ne fait pas perdre le focus (ni la
+              // sélection) au texte.
+              TextFieldTapRegion(
+                child: FilledButton.tonalIcon(
+                  onPressed: _createItem,
+                  icon: const Icon(Icons.add_circle_outline),
+                  label: const Text('Créer une connaissance'),
+                ),
               ),
               OutlinedButton.icon(
                 onPressed: _linkExisting,

@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -536,26 +537,40 @@ class _BoardCanvasState extends State<BoardCanvas> {
                 ),
               ),
           // Écriture libre, au-dessus des cartes : seule la partie visible.
+          // Calque à part, mis en cache : écrire un trait ne le redessine
+          // pas, ni les cartes.
           Positioned.fill(
             key: const ValueKey('strokes'),
             child: IgnorePointer(
-              child: CustomPaint(
-                painter: _StrokesPainter(
-                  [
-                    for (final s in scene.strokes)
-                      if (!widget.hiddenStrokes.contains(s.id) &&
-                          _local(s.bounds, scene.origin).overlaps(view.area))
-                        s,
-                  ],
-                  scene.origin,
-                  widget.selectedStrokes,
-                  Theme.of(context).colorScheme.primary,
+              child: RepaintBoundary(
+                child: CustomPaint(
+                  painter: _StrokesPainter(
+                    [
+                      for (final s in scene.strokes)
+                        if (!widget.hiddenStrokes.contains(s.id) &&
+                            _local(s.bounds, scene.origin).overlaps(view.area))
+                          s,
+                    ],
+                    scene.origin,
+                    widget.selectedStrokes,
+                    Theme.of(context).colorScheme.primary,
+                  ),
                 ),
-                foregroundPainter: _LiveInkPainter(
-                  widget.liveStroke,
-                  widget.lasso,
-                  scene.origin,
-                  Theme.of(context).colorScheme.primary,
+              ),
+            ),
+          ),
+          // Trait en cours et lasso : seul ce calque suit le stylet.
+          Positioned.fill(
+            key: const ValueKey('live ink'),
+            child: IgnorePointer(
+              child: RepaintBoundary(
+                child: CustomPaint(
+                  painter: _LiveInkPainter(
+                    widget.liveStroke,
+                    widget.lasso,
+                    scene.origin,
+                    Theme.of(context).colorScheme.primary,
+                  ),
                 ),
               ),
             ),
@@ -1040,11 +1055,22 @@ class _StrokesPainter extends CustomPainter {
       }
       canvas.drawPath(path, halo..strokeWidth = a.width * 4 + 8);
     }
-    InkPainter(
-      ink: InkDrawing([for (final s in strokes) s.absolute]),
-      scale: 1,
-    ).paint(canvas, size);
+    for (final s in strokes) {
+      canvas.drawPicture(_pictures[s] ??= _record(s));
+    }
     canvas.restore();
+  }
+
+  /// Dessin de chaque trait, enregistré une fois (coordonnées du tableau).
+  static final _pictures = Expando<ui.Picture>('traits du tableau');
+
+  static ui.Picture _record(BoardStroke s) {
+    final recorder = ui.PictureRecorder();
+    InkPainter(
+      ink: InkDrawing([s.absolute]),
+      scale: 1,
+    ).paint(Canvas(recorder), Size.zero);
+    return recorder.endRecording();
   }
 
   @override

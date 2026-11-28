@@ -843,8 +843,13 @@ class VergerStore {
     )..orderBy([(b) => OrderingTerm.asc(b.createdAt)])).get(),
   );
 
-  /// Ajoute un trait donné en coordonnées du tableau.
+  /// Ajoute un trait donné en coordonnées du tableau (même très étendu :
+  /// écrit de loin). Un trait illisible ensuite (point non fini, épaisseur
+  /// ou pression hors bornes) est refusé ([ArgumentError]).
   Future<BoardStroke> addBoardStroke(InkStroke absolute) async {
+    if (!InkDrawing.isValidStroke(absolute)) {
+      throw ArgumentError('Trait du tableau illisible.');
+    }
     final stroke = BoardStroke.fromAbsolute(newId(), absolute, _now());
     await _db.into(_db.boardStrokes).insert(_strokeRow(stroke));
     return stroke;
@@ -873,6 +878,7 @@ class VergerStore {
     try {
       final ink = InkDrawing.fromJson(
         (jsonDecode(row.ink) as Map).cast<String, Object?>(),
+        extent: InkExtent.board,
       );
       if (ink.strokes.length != 1) return null;
       return BoardStroke(
