@@ -2,7 +2,9 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:verger_core/verger_core.dart';
 
 import '../../ui/item_glyph.dart';
@@ -335,7 +337,36 @@ class BoardCanvas extends StatefulWidget {
     this.lasso,
     this.selectedStrokes = const {},
     this.hiddenStrokes = const {},
+    this.links = const [],
+    this.visibleLinkTypes = const {...ItemLinkType.values},
+    this.selectedLink,
+    this.highlighted,
+    this.linkDraft,
+    this.onConnectorDown,
+    this.onArrowTap,
   });
+
+  /// Liens entre cartes (prérequis compris), dessinés en flèches.
+  final List<ItemLink> links;
+
+  /// Types de liens montrés.
+  final Set<ItemLinkType> visibleLinkTypes;
+
+  /// Flèche sélectionnée (mise en évidence).
+  final ItemLink? selectedLink;
+
+  /// Cartes mises en évidence (un modèle et ses cas) ; les autres
+  /// s'estompent. `null` : aucune mise en évidence.
+  final Set<String>? highlighted;
+
+  /// Lien en cours de tracé (de la carte source au doigt), repère du dessin.
+  final ValueListenable<({String fromId, Offset to})?>? linkDraft;
+
+  /// Appui sur la poignée de liaison d'une carte (mode édition).
+  final void Function(PointerDownEvent event, String itemId)? onConnectorDown;
+
+  /// Toucher d'une flèche.
+  final ValueChanged<ItemLink>? onArrowTap;
 
   /// Trait en cours d'écriture, en coordonnées du tableau.
   final ValueListenable<InkStroke?>? liveStroke;
@@ -348,6 +379,9 @@ class BoardCanvas extends StatefulWidget {
 
   /// Traits gommés, pas encore retirés de la base.
   final Set<String> hiddenStrokes;
+
+  /// Poignée de liaison d'une carte (tests).
+  static Key connectorKey(String itemId) => ValueKey('connector $itemId');
 
   /// Mode édition : cartes, bandeaux de titre et poignées saisissables.
   final bool editing;
@@ -464,6 +498,30 @@ class _BoardCanvasState extends State<BoardCanvas> {
     // Zone de prise des poignées : 36 px à l'écran.
     final grip = 36 / view.scale;
 
+    // Flèches des liens : seules celles qui touchent la zone construite ;
+    // de loin, aucune (illisibles et coûteuses).
+    final rects = <String, BoardRect>{
+      for (final c in scene.cards)
+        c.item.id: () {
+          final r = cardRect(c);
+          return BoardRect(r.left, r.top, r.width, r.height);
+        }(),
+    };
+    final arrows = far
+        ? const <BoardArrow>[]
+        : boardArrows(
+            widget.links,
+            rects,
+            types: widget.visibleLinkTypes,
+            view: BoardRect(
+              view.area.left,
+              view.area.top,
+              view.area.width,
+              view.area.height,
+            ),
+          );
+    final highlighted = widget.highlighted;
+
     void onTapNode(SceneRegion r) => widget.onOpenNode?.call(r.node);
 
     return SizedBox.fromSize(
@@ -481,6 +539,19 @@ class _BoardCanvasState extends State<BoardCanvas> {
                 showTitle: !far,
                 highlight: drag?.highlight == r.node.id,
                 onTap: widget.onOpenNode == null ? null : () => onTapNode(r),
+              ),
+            ),
+          if (arrows.isNotEmpty)
+            Positioned.fill(
+              key: const ValueKey('arrows'),
+              child: _ArrowLayer(
+                arrows: arrows,
+                selected: widget.selectedLink,
+                highlighted: highlighted,
+                scale: view.scale,
+                onTap: widget.onArrowTap,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+                selectedColor: Theme.of(context).colorScheme.primary,
               ),
             ),
           // Édition : bandeau de titre à saisir pour déplacer la région.
@@ -523,19 +594,57 @@ class _BoardCanvasState extends State<BoardCanvas> {
               Positioned.fromRect(
                 key: ValueKey('card ${c.item.id}'),
                 rect: cardRect(c),
-                child: _maybeEditable(
-                  editing,
-                  CardTarget(c.item.id),
-                  BoardCard(
-                    card: c,
-                    latex: view.detail == BoardDetail.near,
-                    lifted: c.item.id == movingCard,
-                    onTap: widget.onOpenItem == null
-                        ? null
-                        : () => widget.onOpenItem!(c.item),
+                child: Opacity(
+                  // Un modèle sélectionné : le reste s'estompe.
+                  opacity:
+                      highlighted == null || highlighted.contains(c.item.id)
+                      ? 1
+                      : 0.25,
+                  child: _maybeEditable(
+                    editing,
+                    CardTarget(c.item.id),
+                    BoardCard(
+                      card: c,
+                      latex: view.detail == BoardDetail.near,
+                      lifted: c.item.id == movingCard,
+                      emphasized: highlighted?.contains(c.item.id) ?? false,
+                      onTap: widget.onOpenItem == null
+                          ? null
+                          : () => widget.onOpenItem!(c.item),
+                    ),
                   ),
                 ),
               ),
+          // Édition : poignée de liaison au bord droit de chaque carte.
+          if (editing && !far && widget.onConnectorDown != null)
+            for (final c in cards)
+              Positioned(
+                key: CanvasConnector.keyOf(c.item.id),
+                left: cardRect(c).right - grip / 2,
+                top: cardRect(c).center.dy - grip / 2,
+                width: grip,
+                height: grip,
+                child: CanvasConnector(
+                  size: grip,
+                  color: c.color,
+                  onDown: (e) => widget.onConnectorDown!(e, c.item.id),
+                ),
+              ),
+          if (widget.linkDraft != null)
+            Positioned.fill(
+              key: const ValueKey('link draft'),
+              child: IgnorePointer(
+                child: RepaintBoundary(
+                  child: CustomPaint(
+                    painter: _LinkDraftPainter(
+                      widget.linkDraft!,
+                      rects,
+                      Theme.of(context).colorScheme.primary,
+                    ),
+                  ),
+                ),
+              ),
+            ),
           // Écriture libre, au-dessus des cartes : seule la partie visible.
           // Calque à part, mis en cache : écrire un trait ne le redessine
           // pas, ni les cartes.
@@ -873,10 +982,14 @@ class BoardCard extends StatelessWidget {
     required this.card,
     required this.latex,
     this.lifted = false,
+    this.emphasized = false,
     this.onTap,
   });
 
   final SceneCard card;
+
+  /// Mise en évidence (un modèle sélectionné et ses cas).
+  final bool emphasized;
 
   /// En train d'être déplacée : soulevée (ombre).
   final bool lifted;
@@ -941,7 +1054,12 @@ class BoardCard extends StatelessWidget {
         decoration: BoxDecoration(
           color: cardColor(card, scheme),
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: card.color.withValues(alpha: 0.6)),
+          border: emphasized
+              ? Border.all(color: scheme.primary, width: 3)
+              : card.item.isModel
+              // Une carte modèle : bord double épaisseur.
+              ? Border.all(color: card.color, width: 2.5)
+              : Border.all(color: card.color.withValues(alpha: 0.6)),
           boxShadow: lifted
               ? const [BoxShadow(blurRadius: 16, color: Color(0x40000000))]
               : null,
@@ -1133,4 +1251,226 @@ class _LiveInkPainter extends CustomPainter {
   @override
   bool shouldRepaint(_LiveInkPainter old) =>
       old.stroke != stroke || old.lasso != lasso || old.origin != origin;
+}
+
+/// Poignée de liaison : un petit disque au bord d'une carte, d'où l'on tire
+/// un lien vers une autre carte.
+class CanvasConnector extends StatelessWidget {
+  const CanvasConnector({
+    super.key,
+    required this.size,
+    required this.color,
+    required this.onDown,
+  });
+
+  final double size;
+  final Color color;
+  final ValueChanged<PointerDownEvent> onDown;
+
+  static Key keyOf(String itemId) => BoardCanvas.connectorKey(itemId);
+
+  @override
+  Widget build(BuildContext context) => MouseRegion(
+    cursor: SystemMouseCursors.precise,
+    child: Listener(
+      behavior: HitTestBehavior.opaque,
+      onPointerDown: onDown,
+      child: Center(
+        child: Container(
+          width: size * 0.45,
+          height: size * 0.45,
+          decoration: BoxDecoration(
+            color: Colors.white,
+            shape: BoxShape.circle,
+            border: Border.all(color: color, width: size * 0.08),
+          ),
+          child: Icon(Icons.arrow_forward, size: size * 0.3, color: color),
+        ),
+      ),
+    ),
+  );
+}
+
+/// Style d'une flèche selon son type : trait plein (prérequis), tirets
+/// (« cas de »), pointillés fins (« voir aussi »).
+({double width, List<double>? dashes, bool head}) arrowStyle(
+  ItemLinkType type,
+) => switch (type) {
+  ItemLinkType.prerequisite => (width: 2.5, dashes: null, head: true),
+  ItemLinkType.caseOf => (width: 2.5, dashes: [12, 7], head: true),
+  ItemLinkType.seeAlso => (width: 1.5, dashes: [3, 5], head: false),
+};
+
+/// Flèches des liens, touchables : seul un toucher près d'une flèche est
+/// pris (le reste passe aux régions dessous).
+class _ArrowLayer extends LeafRenderObjectWidget {
+  const _ArrowLayer({
+    required this.arrows,
+    required this.selected,
+    required this.highlighted,
+    required this.scale,
+    required this.onTap,
+    required this.color,
+    required this.selectedColor,
+  });
+
+  final Color color;
+  final Color selectedColor;
+  final List<BoardArrow> arrows;
+  final ItemLink? selected;
+  final Set<String>? highlighted;
+  final double scale;
+  final ValueChanged<ItemLink>? onTap;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderArrows(this);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderArrows render) =>
+      render.widget = this;
+}
+
+class _RenderArrows extends RenderBox {
+  _RenderArrows(this._widget);
+
+  _ArrowLayer _widget;
+  set widget(_ArrowLayer value) {
+    _widget = value;
+    markNeedsPaint();
+  }
+
+  final _tap = TapGestureRecognizer();
+  BoardArrow? _down;
+
+  @override
+  bool get sizedByParent => true;
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) => constraints.biggest;
+
+  /// Flèche à moins de 14 px (à l'écran) de [p].
+  BoardArrow? _arrowAt(Offset p) {
+    final at = BoardPoint(p.dx, p.dy);
+    final reach = 14 / _widget.scale;
+    BoardArrow? best;
+    var bestDistance = reach;
+    for (final a in _widget.arrows) {
+      if (!a.bounds.inflate(reach).containsPoint(at)) continue;
+      final d = a.distanceTo(at);
+      if (d <= bestDistance) {
+        best = a;
+        bestDistance = d;
+      }
+    }
+    return best;
+  }
+
+  @override
+  bool hitTestSelf(Offset position) =>
+      _widget.onTap != null && _arrowAt(position) != null;
+
+  @override
+  void handleEvent(PointerEvent event, BoxHitTestEntry entry) {
+    if (event is PointerDownEvent) {
+      _down = _arrowAt(event.localPosition);
+      _tap
+        ..onTap = () {
+          final arrow = _down;
+          if (arrow != null) _widget.onTap?.call(arrow.link);
+        }
+        ..addPointer(event);
+    }
+  }
+
+  @override
+  void detach() {
+    _tap.dispose();
+    super.detach();
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final canvas = context.canvas;
+    canvas.save();
+    canvas.translate(offset.dx, offset.dy);
+    for (final a in _widget.arrows) {
+      final style = arrowStyle(a.link.type);
+      final isSelected = _widget.selected == a.link;
+      final lit = _widget.highlighted;
+      final dim =
+          lit != null &&
+          !(lit.contains(a.link.fromId) && lit.contains(a.link.toId));
+      final color = (isSelected ? _widget.selectedColor : _widget.color)
+          .withValues(alpha: dim ? 0.15 : 0.85);
+      final paint = Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = style.width * (isSelected ? 2 : 1)
+        ..strokeCap = StrokeCap.round;
+      final path = Path()
+        ..moveTo(a.start.x, a.start.y)
+        ..quadraticBezierTo(a.control.x, a.control.y, a.end.x, a.end.y);
+      final dashes = style.dashes;
+      if (dashes == null) {
+        canvas.drawPath(path, paint);
+      } else {
+        for (final metric in path.computeMetrics()) {
+          var d = 0.0;
+          var on = true;
+          var k = 0;
+          while (d < metric.length) {
+            final len = dashes[k % dashes.length];
+            if (on) canvas.drawPath(metric.extractPath(d, d + len), paint);
+            d += len;
+            on = !on;
+            k++;
+          }
+        }
+      }
+      if (style.head) {
+        final dir = a.endDirection;
+        const size = 14.0;
+        final back = Offset(a.end.x - dir.dx * size, a.end.y - dir.dy * size);
+        final normal = Offset(-dir.dy * size * 0.5, dir.dx * size * 0.5);
+        final head = Path()
+          ..moveTo(a.end.x, a.end.y)
+          ..lineTo(back.dx + normal.dx, back.dy + normal.dy)
+          ..lineTo(back.dx - normal.dx, back.dy - normal.dy)
+          ..close();
+        canvas.drawPath(head, Paint()..color = color);
+      }
+    }
+    canvas.restore();
+  }
+}
+
+/// Lien en cours de tracé : de la carte source au doigt.
+class _LinkDraftPainter extends CustomPainter {
+  _LinkDraftPainter(this.draft, this.cards, this.accent)
+    : super(repaint: draft);
+
+  final ValueListenable<({String fromId, Offset to})?> draft;
+  final Map<String, BoardRect> cards;
+  final Color accent;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final d = draft.value;
+    final from = d == null ? null : cards[d.fromId];
+    if (d == null || from == null) return;
+    final start = Offset(from.x + from.width / 2, from.y + from.height / 2);
+    canvas.drawLine(
+      start,
+      d.to,
+      Paint()
+        ..color = accent
+        ..strokeWidth = 3
+        ..strokeCap = StrokeCap.round,
+    );
+    canvas.drawCircle(d.to, 8, Paint()..color = accent);
+  }
+
+  @override
+  bool shouldRepaint(_LinkDraftPainter old) =>
+      old.draft != draft || old.cards != cards || old.accent != accent;
 }

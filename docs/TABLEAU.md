@@ -80,7 +80,7 @@ connaissances), les nouveaux venus sont placés.
 | 1 | Tableau en lecture seule généré depuis l'arbre (données prêtes pour l'étape 2) ✅ |
 | 2 | Déplacer / redimensionner les régions, glisser les cartes (met l'arbre à jour) ✅ |
 | 3 | Créer des cartes au stylet sur le tableau, et depuis les notes ✅ |
-| 4 | Liens, cartes « modèle », mise en évidence |
+| 4 | Liens, cartes « modèle », mise en évidence ✅ |
 | 5 | Cartes-références, tableaux de leçon |
 | 6 | Performances, zoom sémantique avancé |
 
@@ -212,3 +212,48 @@ deux à jour ensemble.
 - Limites : l'écriture libre ne suit pas les régions ; la taille d'une carte
   ne suit pas une écriture modifiée ensuite ; de loin, les cartes écrites
   sont des blocs comme les autres.
+
+## Étape 4 (faite) : liens, cartes « modèle », mise en évidence
+
+- **Carte modèle** : un indicateur sur la connaissance (`items.is_model`,
+  schéma v13), pas un nouveau type : le type (définition, énoncé,
+  exercice) sert à la révision, aux filtres, aux glyphes et aux archives ;
+  un modèle est souvent une définition ou un énoncé. Bascule « Carte
+  modèle » sur la fiche ; bord plus épais sur le tableau. Retirer
+  l'indicateur retire les liens « cas de » vers la carte.
+- **Liens typés** : les prérequis restent dans leur table (graphe sans
+  cycle, déblocage, révisions implicites inchangés) ; une table
+  `item_links` (v13) porte « cas de » (la cible doit être un modèle) et
+  « voir aussi » (symétrique : rangé avec le plus petit identifiant
+  d'abord, sans règle de cycle). `VergerStore.links()` réunit les trois
+  types (`ItemLink`). Retirer un lien s'annule ; supprimer une
+  connaissance emporte ses liens, rétablis par l'annulation.
+- **Archive** : indicateur `model` et liste `links` facultatifs, sans
+  changer la version : une version plus ancienne les ignore (elle lit
+  toujours les paquets). Paquets et modèles d'arbre emportent les liens
+  internes ; à l'import d'un paquet en remplacement, les liens internes
+  sont ceux du paquet.
+- **Flèches** : courbe de Bézier du bord d'une carte au bord de l'autre,
+  courbée selon le type (deux liens entre les mêmes cartes ne se
+  confondent pas) ; trait plein et pointe (prérequis), tirets et pointe
+  (« cas de »), pointillés fins sans pointe (« voir aussi »). Seules les
+  flèches qui touchent la zone construite sont dessinées ; de loin, aucune.
+  Barre en haut à gauche : chaque type se montre ou se cache.
+- **Modèle sélectionné** : toucher une carte modèle la sélectionne (au
+  lieu d'ouvrir sa fiche) : elle et ses cas sont mis en évidence, le reste
+  s'estompe ; un panneau liste les cas par région (un toucher centre le
+  tableau dessus) et ouvre la fiche.
+- **Créer un lien** (mode « Édition », outil « Déplacer ») : glisser depuis
+  la poignée ronde au bord droit d'une carte jusqu'à une autre carte (doigt,
+  stylet ou souris), puis choisir le type (« Cas de » seulement vers un
+  modèle) ; « Annuler » dans le bandeau. **Toucher une flèche** la
+  sélectionne : « Supprimer », avec « Annuler ».
+- **Fiche** : un modèle liste ses cas ; toute carte liste ses modèles et
+  ses « voir aussi » (ajout, retrait avec annulation) ; la section des
+  prérequis reste, titrée « s'appuie sur ».
+- **Révision** : un modèle porte la question transversale dans la même
+  révision (pas de seconde file) : « Cite des systèmes décrits par ce
+  modèle. » au recto, ses cas au verso, avant les notes.
+- Limites : flèches non agrégées de loin (cachées) ; une flèche n'évite
+  pas les cartes qu'elle traverse ; la poignée de liaison n'existe qu'en
+  mode « Édition », de près.
