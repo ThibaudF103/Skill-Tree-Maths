@@ -10,9 +10,11 @@ import '../../ui/dialogs.dart';
 import '../../ui/labels.dart';
 import '../../ui/latex_input.dart';
 import '../../ui/math_text.dart';
+import '../board/board_focus.dart';
 import '../documents/pickers.dart';
 import '../items/item_detail_page.dart';
 import '../items/item_editor.dart';
+import '../items/written_item_dialog.dart';
 import 'ink_editor.dart';
 import 'ink_view.dart';
 
@@ -377,6 +379,7 @@ class NoteEditor extends StatefulWidget {
 
 class _NoteEditorState extends State<NoteEditor> {
   late final _text = TextEditingController(text: widget.note.body);
+  final _textFocus = FocusNode();
   late final _ink = InkEditorController(widget.note.ink ?? InkDrawing.empty);
 
   /// Dernier texte et dernière écriture enregistrés (la note reçue peut
@@ -459,11 +462,105 @@ class _NoteEditorState extends State<NoteEditor> {
     final saved = _flush();
     if (blank) saved.then((_) => store.deleteNoteIfBlank(id));
     _text.dispose();
+    _textFocus.dispose();
     _ink.dispose();
     super.dispose();
   }
 
+  /// Texte sélectionné (au clavier), vide sans sélection : seulement tant
+  /// que le champ a le focus (une ancienne sélection ne compte pas).
+  String get _selectedText {
+    if (!_textFocus.hasFocus) return '';
+    final selection = _text.selection;
+    if (!selection.isValid || selection.isCollapsed) return '';
+    return selection.textInside(_text.text).trim();
+  }
+
+  /// « Créer une connaissance » sur une sélection (texte au clavier, traits
+  /// pris au lasso au stylet) : la connaissance a pour partie écrite la
+  /// sélection, pour nœud la branche du contenu (le premier rattachement,
+  /// modifiable ; sinon celle de la connaissance de la note, sinon « Non
+  /// classées »), pour annexe l'endroit du contenu de la note.
+  Future<void> _createFromSelection({String? text, InkDrawing? ink}) async {
+    await _flush();
+    if (!mounted) return;
+    final store = _store;
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
+    final note = widget.note;
+    final document = widget.document;
+    var nodeId = KnowledgeNode.unsortedId;
+    if (document != null) {
+      final linked = {
+        for (final l in await store.resourceLinks())
+          if (l.documentId == document.id) l.nodeId,
+      };
+      final first = (await store.allNodes())
+          .where((n) => linked.contains(n.id))
+          .firstOrNull;
+      if (first != null) nodeId = first.id;
+    } else if (note.itemId != null) {
+      nodeId = (await store.item(note.itemId!))?.nodeId ?? nodeId;
+    }
+    if (!mounted) return;
+    final choice = await showWrittenItemDialog(
+      context,
+      nodeId: nodeId,
+      ink: ink,
+      text: text,
+    );
+    if (choice == null) return;
+    final bounds = ink?.bounds;
+    final annex =
+        document != null && (note.page != null || note.startMs != null)
+        ? (
+            documentId: document.id,
+            page: note.page,
+            region: note.region,
+            startMs: note.startMs,
+            endMs: note.endMs,
+            snapshot: note.snapshot,
+          )
+        : null;
+    try {
+      final item = await store.createWrittenItem(
+        nodeId: choice.nodeId,
+        kind: choice.kind,
+        title: choice.title,
+        body: text ?? '',
+        ink: ink,
+        boardSize: bounds == null
+            ? null
+            : const BoardLayoutConfig().cardSizeFor(
+                bounds.right + 30,
+                bounds.bottom + 50,
+              ),
+        annex: annex,
+      );
+      _ink.clearSelection();
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(
+        SnackBar(
+          content: const Text('Connaissance créée'),
+          action: SnackBarAction(
+            label: 'Voir sur le tableau',
+            onPressed: () => showOnBoard(navigator, item.id),
+          ),
+        ),
+      );
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('Connaissance non créée : $e')),
+      );
+    }
+  }
+
   Future<void> _createItem() async {
+    final selected = _selectedText;
+    if (selected.isNotEmpty) {
+      await _createFromSelection(text: selected);
+      return;
+    }
     await _flush();
     if (!mounted) return;
     final item = await showItemEditor(
@@ -546,7 +643,12 @@ class _NoteEditorState extends State<NoteEditor> {
         ),
         Expanded(
           child: _handwriting
-              ? InkEditor(controller: _ink, onChanged: _scheduleSave)
+              ? InkEditor(
+                  controller: _ink,
+                  onChanged: _scheduleSave,
+                  onCreateFromSelection: (ink) =>
+                      _createFromSelection(ink: ink),
+                )
               : _keyboard(context),
         ),
       ],
@@ -578,11 +680,32 @@ class _NoteEditorState extends State<NoteEditor> {
         if (note.snapshot != null) const SizedBox(height: 12),
         TextField(
           controller: _text,
+          focusNode: _textFocus,
           inputFormatters: const [LatexAutoCloseFormatter()],
           autofocus: note.isBlank,
           minLines: 6,
           maxLines: null,
           keyboardType: TextInputType.multiline,
+          // Sur une sélection : « Créer une connaissance » avec ce texte.
+          contextMenuBuilder: (context, state) {
+            final items = [...state.contextMenuButtonItems];
+            if (_selectedText.isNotEmpty) {
+              items.add(
+                ContextMenuButtonItem(
+                  label: 'Créer une connaissance',
+                  onPressed: () {
+                    final text = _selectedText;
+                    state.hideToolbar();
+                    _createFromSelection(text: text);
+                  },
+                ),
+              );
+            }
+            return AdaptiveTextSelectionToolbar.buttonItems(
+              anchors: state.contextMenuAnchors,
+              buttonItems: items,
+            );
+          },
           decoration: const InputDecoration(
             hintText:
                 r'Rédaction, démonstration… Formules : $x^2$ ou $$\sum_k a_k$$',
@@ -638,10 +761,14 @@ class _NoteEditorState extends State<NoteEditor> {
             spacing: 8,
             runSpacing: 8,
             children: [
-              FilledButton.tonalIcon(
-                onPressed: _createItem,
-                icon: const Icon(Icons.add_circle_outline),
-                label: const Text('Créer une connaissance'),
+              // Toucher ce bouton ne fait pas perdre le focus (ni la
+              // sélection) au texte.
+              TextFieldTapRegion(
+                child: FilledButton.tonalIcon(
+                  onPressed: _createItem,
+                  icon: const Icon(Icons.add_circle_outline),
+                  label: const Text('Créer une connaissance'),
+                ),
               ),
               OutlinedButton.icon(
                 onPressed: _linkExisting,

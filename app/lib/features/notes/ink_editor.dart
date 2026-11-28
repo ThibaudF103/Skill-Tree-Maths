@@ -28,7 +28,9 @@ const _highlighterWidth = 24.0;
 /// Rayon de la gomme, en unités de page.
 const _eraserRadius = 10.0;
 
-enum InkMode { pen, highlighter, eraser }
+/// Outils : stylo, surligneur, gomme, lasso (prendre des traits pour en
+/// faire une connaissance).
+enum InkMode { pen, highlighter, eraser, lasso }
 
 /// État de l'éditeur : écriture, outil, annuler / rétablir. Séparé de
 /// l'affichage pour être testé sans écran.
@@ -117,8 +119,35 @@ class InkEditorController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Lasso en cours (coordonnées de la page).
+  final _lassoPath = <InkVertex>[];
+  List<InkVertex> get lassoPath => _lassoPath;
+  var _lassoing = false;
+
+  /// Indices des traits pris au lasso.
+  Set<int> selection = const {};
+
+  /// Les traits pris au lasso, ramenés en haut à gauche d'une page.
+  InkDrawing get selectedInk => _ink.extract(selection.toList()..sort());
+
+  void clearSelection() {
+    if (selection.isEmpty) return;
+    selection = const {};
+    notifyListeners();
+  }
+
   /// Début d'un trait ; [erasing] : bout gomme du stylet.
   void down(InkPoint p, {bool erasing = false}) {
+    if (!erasing && mode == InkMode.lasso) {
+      _lassoing = true;
+      selection = const {};
+      _lassoPath
+        ..clear()
+        ..add((x: p.x, y: p.y));
+      _liveChanged();
+      notifyListeners();
+      return;
+    }
     if (erasing || mode == InkMode.eraser) {
       _beforeErase = _ink;
       _lastErase = null;
@@ -139,6 +168,11 @@ class InkEditorController extends ChangeNotifier {
   }
 
   void move(InkPoint p) {
+    if (_lassoing) {
+      _lassoPath.add((x: p.x, y: p.y));
+      _liveChanged();
+      return;
+    }
     if (_beforeErase != null) {
       _eraseAt(p);
       return;
@@ -161,6 +195,14 @@ class InkEditorController extends ChangeNotifier {
 
   /// Fin du trait ; vrai si l'écriture a changé.
   bool up() {
+    if (_lassoing) {
+      _lassoing = false;
+      selection = _ink.selectByLasso(List.of(_lassoPath)).toSet();
+      _lassoPath.clear();
+      _liveChanged();
+      notifyListeners();
+      return false;
+    }
     final before = _beforeErase;
     if (before != null) {
       _beforeErase = null;
@@ -190,6 +232,8 @@ class InkEditorController extends ChangeNotifier {
 
   /// Trait abandonné (geste annulé par le système).
   void cancel() {
+    _lassoing = false;
+    _lassoPath.clear();
     _current = null;
     _liveChanged();
     final before = _beforeErase;
@@ -225,10 +269,13 @@ class InkEditorController extends ChangeNotifier {
   void _push(InkDrawing before) {
     _undo.add(before);
     _redo.clear();
+    // Les indices de la sélection ne valent plus.
+    selection = const {};
   }
 
   void undo() {
     if (_undo.isEmpty) return;
+    selection = const {};
     _redo.add(_ink);
     _ink = _undo.removeLast();
     notifyListeners();
@@ -236,6 +283,7 @@ class InkEditorController extends ChangeNotifier {
 
   void redo() {
     if (_redo.isEmpty) return;
+    selection = const {};
     _undo.add(_ink);
     _ink = _redo.removeLast();
     notifyListeners();
@@ -271,10 +319,15 @@ class InkEditor extends StatefulWidget {
     super.key,
     required this.controller,
     required this.onChanged,
+    this.onCreateFromSelection,
   });
 
   final InkEditorController controller;
   final VoidCallback onChanged;
+
+  /// « Créer une connaissance » avec les traits pris au lasso (ramenés en
+  /// haut à gauche d'une page) ; sans lui, pas de bouton.
+  final ValueChanged<InkDrawing>? onCreateFromSelection;
 
   /// Bouton rond qui déplie et replie la palette (tests).
   static const paletteButtonKey = Key('ink-palette-button');
@@ -417,6 +470,16 @@ class _InkEditorState extends State<InkEditor> {
                 ),
               ),
             ),
+          if (c.selection.isNotEmpty && widget.onCreateFromSelection != null)
+            Positioned(
+              left: _margin,
+              bottom: _margin,
+              child: FilledButton.icon(
+                onPressed: () => widget.onCreateFromSelection!(c.selectedInk),
+                icon: const Icon(Icons.add_card),
+                label: const Text('Créer une connaissance'),
+              ),
+            ),
           Positioned(
             right: _margin,
             bottom: _margin,
@@ -539,6 +602,12 @@ class _InkEditorState extends State<InkEditor> {
                           painter: _LivePainter(c, scale, InkTool.pen),
                         ),
                       ),
+                      // Lasso et traits pris.
+                      RepaintBoundary(
+                        child: CustomPaint(
+                          painter: _LassoPainter(c, scale, scheme.primary),
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -575,6 +644,59 @@ class _LivePainter extends CustomPainter {
   @override
   bool shouldRepaint(_LivePainter old) =>
       old.controller != controller || old.scale != scale || old.tool != tool;
+}
+
+/// Lasso en cours et traits pris au lasso, mis en évidence.
+class _LassoPainter extends CustomPainter {
+  _LassoPainter(this.controller, this.scale, this.accent)
+    : super(repaint: Listenable.merge([controller.live, controller]));
+
+  final InkEditorController controller;
+  final double scale;
+  final Color accent;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = controller;
+    final halo = Paint()
+      ..color = accent.withValues(alpha: 0.25)
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    for (final i in c.selection) {
+      if (i >= c.ink.strokes.length) continue;
+      final s = c.ink.strokes[i];
+      if (s.points.length < 2) continue;
+      final path = Path()
+        ..moveTo(s.points.first.x * scale, s.points.first.y * scale);
+      for (final p in s.points.skip(1)) {
+        path.lineTo(p.x * scale, p.y * scale);
+      }
+      canvas.drawPath(path, halo..strokeWidth = (s.width * 4 + 8) * scale);
+    }
+    final lasso = c.lassoPath;
+    if (lasso.length > 1) {
+      final path = Path()..moveTo(lasso.first.x * scale, lasso.first.y * scale);
+      for (final p in lasso.skip(1)) {
+        path.lineTo(p.x * scale, p.y * scale);
+      }
+      path.close();
+      canvas.drawPath(path, Paint()..color = accent.withValues(alpha: 0.08));
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = accent
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.5,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_LassoPainter old) =>
+      old.controller != controller ||
+      old.scale != scale ||
+      old.accent != accent;
 }
 
 /// Petit bouton rond flottant au-dessus de la page.
@@ -640,6 +762,7 @@ class _PaletteButton extends StatelessWidget {
         const Color(_highlighterColor).withValues(alpha: 1),
       ),
       InkMode.eraser => (Icons.auto_fix_normal, scheme.onSurface),
+      InkMode.lasso => (Icons.gesture, scheme.primary),
     };
     return Material(
       shape: CircleBorder(
@@ -720,6 +843,7 @@ class _Toolbar extends StatelessWidget {
           tool(InkMode.pen, Icons.edit, 'Stylo'),
           tool(InkMode.highlighter, Icons.border_color, 'Surligneur'),
           tool(InkMode.eraser, Icons.auto_fix_normal, 'Gomme'),
+          tool(InkMode.lasso, Icons.gesture, 'Lasso'),
           const SizedBox(width: 12),
           for (final (:name, :color) in inkColors)
             Tooltip(

@@ -2,6 +2,7 @@
 library;
 
 export 'src/board/board_geometry.dart';
+export 'src/board/board_ink.dart';
 export 'src/board/board_layout.dart';
 export 'src/documents/page_remap.dart';
 export 'src/domain/anchor.dart';

@@ -36,7 +36,7 @@ Unités du tableau : pixels logiques au zoom 1, en `double`.
 
 - `null` : pas encore placé. La taille d'une carte découle de son contenu ;
   fixe pour l'instant (`BoardLayoutConfig.cardWidth` × `cardHeight`).
-- Schéma v11. `VergerStore.saveBoardGeometry` écrit régions et cartes en
+- Schéma v11 (v12 : taille des cartes écrites, voir l'étape 3). `VergerStore.saveBoardGeometry` écrit régions et cartes en
   une transaction ; la géométrie se lit sur les nœuds et connaissances.
 - Changer une connaissance de nœud (ou déplacer un nœud dans « Arbres »)
   efface sa géométrie (celle de toute la branche pour un nœud) : elle est
@@ -79,7 +79,7 @@ connaissances), les nouveaux venus sont placés.
 |---|---|
 | 1 | Tableau en lecture seule généré depuis l'arbre (données prêtes pour l'étape 2) ✅ |
 | 2 | Déplacer / redimensionner les régions, glisser les cartes (met l'arbre à jour) ✅ |
-| 3 | Créer des cartes au stylet sur le tableau, et depuis les notes |
+| 3 | Créer des cartes au stylet sur le tableau, et depuis les notes ✅ |
 | 4 | Liens, cartes « modèle », mise en évidence |
 | 5 | Cartes-références, tableaux de leçon |
 | 6 | Performances, zoom sémantique avancé |
@@ -167,3 +167,48 @@ deux à jour ensemble.
   (elle s'étend vers le haut si le nouveau bandeau est plus haut) ; une
   région ne rétrécit jamais seule ; le parent ne grandit que vers la droite
   et le bas.
+
+## Étape 3 (faite) : créer des connaissances au stylet et depuis les notes
+
+- **Écriture libre du tableau** : un trait par ligne de la table
+  `board_strokes` (schéma v12), en coordonnées du tableau, enregistré par
+  rapport à son coin (`BoardStroke` : petites coordonnées, même format JSON
+  que l'écriture des notes). Modèle le plus simple et durable : l'écriture
+  n'appartient à aucune région (elle ne suit pas une région déplacée) ; elle
+  reste jusqu'à ce qu'on en fasse une carte ou qu'on l'efface. Sauvegardée
+  dans l'archive (`boardInk`, version 7 seulement quand il y en a : une
+  version plus ancienne refuse l'archive plutôt que de la perdre) ; jamais
+  dans un paquet.
+- **Partie écrite d'une connaissance** : représentation existante, une
+  **note-verso** (note liée à la connaissance) avec du texte ou de
+  l'écriture, ramenée en haut à gauche d'une page de note (marge, réduite si
+  plus large que la page). Affichée dans la fiche et en révision comme tout
+  verso ; sur le tableau, de près, la carte montre l'écriture (la plus
+  ancienne note-verso écrite à la main) à son échelle.
+- **Taille des cartes** : `items.board_width / board_height` (v12, `cardSize`
+  dans l'archive) ; nulle : taille par défaut. Tirée de l'écriture à la
+  création (bornée entre la taille par défaut et 480 × 400, proportions
+  gardées). La mise en page et l'édition utilisent les vraies tailles pour
+  les chevauchements (cartes de tailles différentes rangées par étagères).
+- **Gestes** (mode « Édition ») : outil « Écrire » — le stylet ou la souris
+  écrit, le bout gomme du stylet efface (avec « Annuler »), le doigt déplace
+  la vue, deux doigts zooment ; outil « Lasso » — le stylet ou la souris
+  entoure des traits (pris si la moitié de leurs points est dans le lasso),
+  puis « Créer une connaissance », « Effacer » ou « Désélectionner ».
+- **Créer depuis le tableau** : titre facultatif (à défaut, « Connaissance
+  manuscrite »), type ; nœud : la région la plus profonde sous le centre de
+  la sélection, « Non classées » hors de toute région (modifiable). La carte
+  prend la place des traits (place libre la plus proche, la région grandit
+  au besoin) ; les traits sont retirés, le tout en une transaction
+  (`createWrittenItem`).
+- **Créer depuis une note** : au clavier, sur un texte sélectionné (bouton
+  « Créer une connaissance » ou menu de la sélection) ; au stylet, outil
+  « Lasso » de la palette puis « Créer une connaissance ». Nœud : la branche
+  du contenu (premier rattachement, modifiable), sinon celle de la
+  connaissance de la note, sinon « Non classées ». Annexe : la zone du PDF
+  ou l'extrait de vidéo de la note, rattaché comme recto. La carte est
+  placée par la mise en page automatique ; « Voir sur le tableau » ouvre le
+  tableau centré sur elle. La note d'origine n'est pas modifiée.
+- Limites : l'écriture libre ne suit pas les régions ; la taille d'une carte
+  ne suit pas une écriture modifiée ensuite ; de loin, les cartes écrites
+  sont des blocs comme les autres.

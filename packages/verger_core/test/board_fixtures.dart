@@ -14,7 +14,12 @@ KnowledgeNode node(String id, {String? parent, int index = 0}) => KnowledgeNode(
   createdAt: t,
 );
 
-KnowledgeItem item(String id, String nodeId, {int index = 0}) => KnowledgeItem(
+KnowledgeItem item(
+  String id,
+  String nodeId, {
+  int index = 0,
+  BoardSize? size,
+}) => KnowledgeItem(
   id: id,
   nodeId: nodeId,
   kind: ItemKind.definition,
@@ -22,6 +27,7 @@ KnowledgeItem item(String id, String nodeId, {int index = 0}) => KnowledgeItem(
   sortIndex: index,
   createdAt: t,
   updatedAt: t,
+  boardSize: size,
 );
 
 /// Nœuds avec la géométrie calculée (comme relus de la base).
@@ -54,11 +60,16 @@ List<KnowledgeItem> placedItems(
       createdAt: i.createdAt,
       updatedAt: i.updatedAt,
       boardPosition: layout.cards[i.id],
+      boardSize: i.boardSize,
     ),
 ];
 
-BoardRect card(BoardLayout layout, String id) =>
-    BoardRect.at(layout.cards[id]!, config.cardWidth, config.cardHeight);
+BoardRect card(BoardLayout layout, String id, {BoardSize? size}) =>
+    BoardRect.at(
+      layout.cards[id]!,
+      size?.width ?? config.cardWidth,
+      size?.height ?? config.cardHeight,
+    );
 
 /// Invariants : tout est placé, chaque région et carte est dans la zone
 /// utile de son parent, et rien ne se chevauche entre frères.
@@ -95,7 +106,7 @@ void expectConsistent(
         n.id: layout.regions[n.id]!,
       if (p != null)
         for (final i in items.where((i) => i.nodeId == p))
-          i.id: card(layout, i.id),
+          i.id: card(layout, i.id, size: i.boardSize),
     };
     if (p != null) {
       final area = content(p).inflate(1e-6);

@@ -99,6 +99,15 @@ final class BoardEditor {
     required BoardPoint at,
   }) => _layout()._moveRegion(nodeId, _snapped(topLeft), at);
 
+  /// Identifiant provisoire d'une carte à créer (voir [placeNewCard]).
+  static const newCardId = '';
+
+  /// Place une nouvelle carte de taille [size] dans la région [nodeId], à
+  /// la place libre la plus proche de [topLeft] (la région grandit au
+  /// besoin) : sa position est `cards[newCardId]`.
+  BoardEdit placeNewCard(String nodeId, BoardPoint topLeft, BoardSize size) =>
+      _layout()._placeNewCard(nodeId, _snapped(topLeft), size);
+
   /// Région [nodeId] redimensionnée vers [requested] (voir [clampResize]).
   BoardEdit resizeRegion(String nodeId, BoardRect requested) =>
       _layout()._resizeRegion(nodeId, requested);
@@ -237,12 +246,37 @@ extension on _Layout {
       (_items[target] ??= []).add(item);
       _itemNode[itemId] = target;
     }
-    _cards[itemId] = _nearestFree(target, topLeft, c.cardWidth, c.cardHeight);
+    _cards[itemId] = _nearestFree(
+      target,
+      topLeft,
+      _cardW(itemId),
+      _cardH(itemId),
+    );
     _changedCards.add(itemId);
     _growUp(target);
     return _result(
       itemMove: target == from ? null : (itemId: itemId, nodeId: target),
     );
+  }
+
+  BoardEdit _placeNewCard(String nodeId, BoardPoint topLeft, BoardSize size) {
+    if (!_regions.containsKey(nodeId)) return const BoardEdit();
+    const id = BoardEditor.newCardId;
+    final virtual = KnowledgeItem(
+      id: id,
+      nodeId: nodeId,
+      kind: ItemKind.definition,
+      title: '',
+      createdAt: DateTime.utc(2000),
+      updatedAt: DateTime.utc(2000),
+    );
+    (_items[nodeId] ??= []).add(virtual);
+    _itemNode[id] = nodeId;
+    _sizes[id] = size;
+    _cards[id] = _nearestFree(nodeId, topLeft, size.width, size.height);
+    _changedCards.add(id);
+    _growUp(nodeId);
+    return _result();
   }
 
   void _setDepth(String id, int depth) {

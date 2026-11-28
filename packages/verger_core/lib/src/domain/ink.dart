@@ -46,6 +46,38 @@ final class InkStroke {
     return (left: left - m, top: top - m, right: right + m, bottom: bottom + m);
   }
 
+  /// Le même trait décalé de ([dx], [dy]).
+  InkStroke translate(double dx, double dy) => InkStroke(
+    points: [
+      for (final p in points) (x: p.x + dx, y: p.y + dy, pressure: p.pressure),
+    ],
+    color: color,
+    width: width,
+    tool: tool,
+  );
+
+  /// Le même trait agrandi ou réduit d'un facteur [k] (épaisseur comprise),
+  /// autour de l'origine.
+  InkStroke scale(double k) => InkStroke(
+    points: [
+      for (final p in points) (x: p.x * k, y: p.y * k, pressure: p.pressure),
+    ],
+    color: color,
+    width: width * k,
+    tool: tool,
+  );
+
+  /// Vrai si au moins la moitié des points du trait sont dans le lasso
+  /// [polygon] : un trait à peine effleuré n'est pas pris.
+  bool inLasso(List<InkVertex> polygon) {
+    if (points.isEmpty || polygon.length < 3) return false;
+    var inside = 0;
+    for (final p in points) {
+      if (lassoContains(polygon, p.x, p.y)) inside++;
+    }
+    return inside * 2 >= points.length;
+  }
+
   /// Vrai si le trait passe à moins de [radius] du point ([x], [y]) :
   /// sert à la gomme.
   bool hits(double x, double y, double radius) {
@@ -71,6 +103,27 @@ final class InkStroke {
 
   @override
   int get hashCode => Object.hash(color, width, tool, points.length);
+}
+
+/// Bornes des positions acceptées à la lecture d'une écriture : page d'une
+/// note, ou trait du tableau (bien plus étendu, écrit de loin).
+enum InkExtent { page, board }
+
+/// Sommet d'un lasso.
+typedef InkVertex = ({double x, double y});
+
+/// Vrai si ([x], [y]) est dans le polygone [polygon] (règle pair-impair ;
+/// le polygone est refermé implicitement).
+bool lassoContains(List<InkVertex> polygon, double x, double y) {
+  var inside = false;
+  for (var i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+    final a = polygon[i], b = polygon[j];
+    if ((a.y > y) != (b.y > y) &&
+        x < (b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x) {
+      inside = !inside;
+    }
+  }
+  return inside;
 }
 
 bool _samePoints(List<InkPoint> a, List<InkPoint> b) {
@@ -123,6 +176,54 @@ final class InkDrawing {
 
   InkDrawing add(InkStroke stroke) => InkDrawing([...strokes, stroke]);
 
+  /// Rectangle englobant de toute l'écriture (`null` si vide).
+  ({double left, double top, double right, double bottom})? get bounds {
+    final drawn = strokes.where((s) => s.points.isNotEmpty);
+    if (drawn.isEmpty) return null;
+    var left = double.infinity, top = double.infinity;
+    var right = double.negativeInfinity, bottom = double.negativeInfinity;
+    for (final s in drawn) {
+      final b = s.bounds;
+      left = math.min(left, b.left);
+      top = math.min(top, b.top);
+      right = math.max(right, b.right);
+      bottom = math.max(bottom, b.bottom);
+    }
+    return (left: left, top: top, right: right, bottom: bottom);
+  }
+
+  /// Toute l'écriture décalée de ([dx], [dy]).
+  InkDrawing translate(double dx, double dy) =>
+      InkDrawing([for (final s in strokes) s.translate(dx, dy)]);
+
+  /// Indices des traits pris dans le lasso [polygon].
+  List<int> selectByLasso(List<InkVertex> polygon) => [
+    for (final (i, s) in strokes.indexed)
+      if (s.inLasso(polygon)) i,
+  ];
+
+  /// Les traits d'indices [indices] ramenés en haut à gauche d'une page,
+  /// avec une marge [margin] : la partie écrite d'une connaissance. Réduite
+  /// si elle dépasse la largeur lisible d'une page.
+  InkDrawing extract(Iterable<int> indices, {double margin = 20}) => InkDrawing(
+    [for (final i in indices) strokes[i]],
+  ).normalized(margin: margin);
+
+  /// L'écriture ramenée en ([margin], [margin]) ; réduite si elle est plus
+  /// large que la page (moins les marges).
+  InkDrawing normalized({double margin = 20}) {
+    final b = bounds;
+    if (b == null) return this;
+    final width = b.right - b.left;
+    final k = width > pageWidth - 2 * margin
+        ? (pageWidth - 2 * margin) / width
+        : 1.0;
+    return InkDrawing([
+      for (final s in strokes)
+        s.translate(-b.left, -b.top).scale(k).translate(margin, margin),
+    ]);
+  }
+
   /// Sans les traits touchés par la gomme en ([x], [y]).
   InkDrawing erase(double x, double y, double radius) => InkDrawing([
     for (final s in strokes)
@@ -153,7 +254,14 @@ final class InkDrawing {
   /// Lit le format compact ; refuse une version inconnue, un trait mal
   /// formé ou des valeurs aberrantes (épaisseur, pression, position hors
   /// bornes). Un trait sans point est ignoré.
-  factory InkDrawing.fromJson(Map<String, Object?> json) {
+  ///
+  /// [extent] : bornes des positions, la page d'une note par défaut ; un
+  /// trait du tableau (relatif à son coin) peut s'étendre jusqu'à
+  /// [boardExtent] unités.
+  factory InkDrawing.fromJson(
+    Map<String, Object?> json, {
+    InkExtent extent = InkExtent.page,
+  }) {
     if (json['v'] != 1 || json['strokes'] is! List) {
       throw const FormatException('Écriture manuscrite : format inconnu');
     }
@@ -174,9 +282,16 @@ final class InkDrawing {
           ),
       ];
       for (final p in points) {
-        if (!(p.x >= -pageWidth && p.x <= 2 * pageWidth) ||
-            !(p.y >= -pageWidth && p.y <= maxHeight) ||
-            !(p.pressure >= 0 && p.pressure <= 1)) {
+        final inside = switch (extent) {
+          InkExtent.page =>
+            p.x >= -pageWidth &&
+                p.x <= 2 * pageWidth &&
+                p.y >= -pageWidth &&
+                p.y <= maxHeight,
+          InkExtent.board =>
+            p.x.abs() <= boardExtent && p.y.abs() <= boardExtent,
+        };
+        if (!inside || !(p.pressure >= 0 && p.pressure <= 1)) {
           throw const FormatException('Point hors de la page');
         }
       }
@@ -194,6 +309,25 @@ final class InkDrawing {
     }
     return InkDrawing(strokes);
   }
+
+  /// Étendue maximale d'un trait du tableau, en unités du tableau.
+  static const double boardExtent = 1e7;
+
+  /// Vrai si le trait est enregistrable : des points finis, une épaisseur
+  /// et une pression dans les bornes, une étendue d'au plus [extent].
+  static bool isValidStroke(InkStroke s, {double extent = boardExtent}) =>
+      s.points.isNotEmpty &&
+      s.width > 0 &&
+      s.width <= maxStrokeWidth &&
+      s.points.every(
+        (p) =>
+            p.x.isFinite &&
+            p.y.isFinite &&
+            p.x.abs() <= extent &&
+            p.y.abs() <= extent &&
+            p.pressure >= 0 &&
+            p.pressure <= 1,
+      );
 
   /// Bornes acceptées à la lecture.
   static const double maxStrokeWidth = 100;

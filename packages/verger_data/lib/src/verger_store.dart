@@ -45,6 +45,18 @@ class BoardUndo {
 
 /// Bilan d'une mise à jour de PDF.
 /// PDF joint à un paquet (ou téléchargé à l'import), déjà analysé.
+/// Endroit d'un contenu rattaché à une connaissance créée depuis une note
+/// (voir [VergerStore.createWrittenItem]) : zone d'une page de PDF, ou
+/// extrait d'une vidéo.
+typedef ItemAnnex = ({
+  String documentId,
+  int? page,
+  NormalizedRect? region,
+  int? startMs,
+  int? endMs,
+  Uint8List? snapshot,
+});
+
 /// Instantané du tableau (voir [VergerStore.watchBoard]).
 typedef BoardSnapshot = ({
   List<KnowledgeNode> nodes,
@@ -660,20 +672,7 @@ class VergerStore {
     NodeRow? removedUnsorted;
 
     if (move != null) {
-      if (move.nodeId == unsorted && await node(unsorted) == null) {
-        await _db
-            .into(_db.nodes)
-            .insert(
-              NodeRow(
-                id: unsorted,
-                title: KnowledgeNode.unsortedTitle,
-                sortIndex: (await _siblings(null)).length,
-                origin: NodeOrigin.user,
-                createdAt: _now(),
-              ),
-            );
-        createdUnsorted = true;
-      }
+      if (move.nodeId == unsorted) createdUnsorted = await _ensureUnsorted();
       if (await node(move.nodeId) == null) {
         throw StateError(_vanished);
       }
@@ -813,6 +812,175 @@ class VergerStore {
   static const _vanished = 'Ce que vous déplaciez a été supprimé entre-temps.';
   static const _unsortedStaysTree =
       '« Non classées » reste un arbre et n\'accueille que des cartes.';
+
+  /// Crée « Non classées » s'il n'existe pas ; vrai s'il vient d'être créé.
+  Future<bool> _ensureUnsorted() async {
+    const unsorted = KnowledgeNode.unsortedId;
+    if (await node(unsorted) != null) return false;
+    await _db
+        .into(_db.nodes)
+        .insert(
+          NodeRow(
+            id: unsorted,
+            title: KnowledgeNode.unsortedTitle,
+            sortIndex: (await _siblings(null)).length,
+            origin: NodeOrigin.user,
+            createdAt: _now(),
+          ),
+        );
+    return true;
+  }
+
+  // --- Écriture libre du tableau, connaissances écrites --------------------
+
+  Stream<List<BoardStroke>> watchBoardStrokes() => (_db.select(
+    _db.boardStrokes,
+  )..orderBy([(b) => OrderingTerm.asc(b.createdAt)])).watch().map(_toStrokes);
+
+  Future<List<BoardStroke>> boardStrokes() async => _toStrokes(
+    await (_db.select(
+      _db.boardStrokes,
+    )..orderBy([(b) => OrderingTerm.asc(b.createdAt)])).get(),
+  );
+
+  /// Ajoute un trait donné en coordonnées du tableau (même très étendu :
+  /// écrit de loin). Un trait illisible ensuite (point non fini, épaisseur
+  /// ou pression hors bornes) est refusé ([ArgumentError]).
+  Future<BoardStroke> addBoardStroke(InkStroke absolute) async {
+    if (!InkDrawing.isValidStroke(absolute)) {
+      throw ArgumentError('Trait du tableau illisible.');
+    }
+    final stroke = BoardStroke.fromAbsolute(newId(), absolute, _now());
+    await _db.into(_db.boardStrokes).insert(_strokeRow(stroke));
+    return stroke;
+  }
+
+  /// Efface des traits du tableau (gomme) ; renvoie de quoi les remettre.
+  Future<Deletion> deleteBoardStrokes(Iterable<String> ids) =>
+      _db.transaction(() async {
+        final rows = await (_db.select(
+          _db.boardStrokes,
+        )..where((b) => b.id.isIn(ids))).get();
+        await (_db.delete(_db.boardStrokes)..where((b) => b.id.isIn(ids))).go();
+        return Deletion._(() async {
+          for (final row in rows) {
+            await _db.into(_db.boardStrokes).insertOnConflictUpdate(row);
+          }
+        });
+      });
+
+  /// Traits lisibles (une ligne illisible est ignorée, pas perdue).
+  static List<BoardStroke> _toStrokes(List<BoardStrokeRow> rows) => [
+    for (final row in rows) ?_toStroke(row),
+  ];
+
+  static BoardStroke? _toStroke(BoardStrokeRow row) {
+    try {
+      final ink = InkDrawing.fromJson(
+        (jsonDecode(row.ink) as Map).cast<String, Object?>(),
+        extent: InkExtent.board,
+      );
+      if (ink.strokes.length != 1) return null;
+      return BoardStroke(
+        id: row.id,
+        origin: BoardPoint(row.x, row.y),
+        stroke: ink.strokes.single,
+        createdAt: row.createdAt.toUtc(),
+      );
+    } on FormatException {
+      return null;
+    } on TypeError {
+      return null;
+    }
+  }
+
+  static BoardStrokeRow _strokeRow(BoardStroke b) => BoardStrokeRow(
+    id: b.id,
+    x: b.origin.x,
+    y: b.origin.y,
+    ink: jsonEncode(InkDrawing([b.stroke]).toJson()),
+    createdAt: b.createdAt.toUtc(),
+  );
+
+  /// Crée une connaissance dont la partie écrite est [body] et / ou [ink]
+  /// (une note qui en est le verso), en une transaction.
+  ///
+  /// - [nodeId] : son nœud ; « Non classées » est créé au besoin.
+  /// - [title] facultatif : à défaut, la première ligne du texte, ou
+  ///   « Connaissance manuscrite ».
+  /// - [placement] : place sur le tableau (`cards[BoardEditor.newCardId]`)
+  ///   et régions agrandies ou poussées (voir `BoardEditor.placeNewCard`) ;
+  ///   sans placement, la mise en page automatique la place.
+  /// - [annex] : zone d'un PDF ou extrait d'une vidéo, rattaché comme recto.
+  /// - [consumedStrokes] : traits du tableau devenus cette connaissance,
+  ///   retirés de l'écriture libre.
+  Future<KnowledgeItem> createWrittenItem({
+    required String nodeId,
+    required ItemKind kind,
+    String? title,
+    String body = '',
+    InkDrawing? ink,
+    BoardEdit? placement,
+    BoardSize? boardSize,
+    ItemAnnex? annex,
+    Iterable<String> consumedStrokes = const [],
+  }) => _db.transaction(() async {
+    if (nodeId == KnowledgeNode.unsortedId) await _ensureUnsorted();
+    if (await node(nodeId) == null) throw StateError(_vanished);
+    final now = _now();
+    final headline = noteHeadline(body);
+    final name = (title ?? '').trim().isNotEmpty
+        ? title!.trim()
+        : headline.isNotEmpty
+        ? (headline.length > 80 ? '${headline.substring(0, 79)}…' : headline)
+        : 'Connaissance manuscrite';
+    final item = KnowledgeItem(
+      id: newId(),
+      nodeId: nodeId,
+      kind: kind,
+      title: name,
+      sortIndex: await _nextItemIndex(nodeId),
+      createdAt: now,
+      updatedAt: now,
+      boardPosition: placement?.cards[BoardEditor.newCardId],
+      boardSize: boardSize,
+    );
+    await _db.into(_db.items).insert(_itemCompanion(item));
+    await createNote(
+      body: body,
+      ink: ink == null || ink.isEmpty ? null : ink,
+      itemId: item.id,
+    );
+    if (annex != null && await document(annex.documentId) != null) {
+      await addAnchor(
+        itemId: item.id,
+        documentId: annex.documentId,
+        role: AnchorRole.source,
+        page: annex.page,
+        startMs: annex.startMs,
+        endMs: annex.endMs,
+        region: annex.region,
+        snapshot: annex.snapshot,
+      );
+    }
+    if (placement != null) {
+      await saveBoardGeometry(
+        regions: placement.regions,
+        cards: {
+          for (final MapEntry(:key, :value) in placement.cards.entries)
+            if (key != BoardEditor.newCardId) key: value,
+        },
+      );
+      _boardEdits++;
+    }
+    final consumed = consumedStrokes.toList();
+    if (consumed.isNotEmpty) {
+      await (_db.delete(
+        _db.boardStrokes,
+      )..where((b) => b.id.isIn(consumed))).go();
+    }
+    return item;
+  });
 
   /// Refuse « Non classées » comme parent d'un nœud.
   static void _checkParent(String? parentId) {
@@ -1564,6 +1732,7 @@ class VergerStore {
       notes: (await _notesQuery().get()).map(_toNote).toList(),
       resourceLinks: await resourceLinks(),
       prerequisites: await prerequisites(),
+      boardStrokes: await boardStrokes(),
     );
   }
 
@@ -1573,6 +1742,7 @@ class VergerStore {
       _db.transaction(() async {
         archive.validate();
         await _db.delete(_db.reviewLogs).go();
+        await _db.delete(_db.boardStrokes).go();
         await _db.delete(_db.prerequisites).go();
         await _db.delete(_db.resourceLinks).go();
         await _db.delete(_db.notes).go();
@@ -1630,6 +1800,9 @@ class VergerStore {
           await linkResource(link.documentId, link.nodeId);
         }
         await _insertPrerequisites(archive.prerequisites);
+        for (final stroke in archive.boardStrokes) {
+          await _db.into(_db.boardStrokes).insert(_strokeRow(stroke));
+        }
         for (final review in archive.reviews) {
           await _insertReview(review.itemId, review.record);
         }
@@ -2665,6 +2838,9 @@ class VergerStore {
     boardPosition: row.boardX == null || row.boardY == null
         ? null
         : BoardPoint(row.boardX!, row.boardY!),
+    boardSize: row.boardWidth == null || row.boardHeight == null
+        ? null
+        : (width: row.boardWidth!, height: row.boardHeight!),
   );
 
   static ItemsCompanion _itemCompanion(KnowledgeItem item) =>
@@ -2682,6 +2858,8 @@ class VergerStore {
         updatedAt: Value(item.updatedAt),
         boardX: Value(item.boardPosition?.x),
         boardY: Value(item.boardPosition?.y),
+        boardWidth: Value(item.boardSize?.width),
+        boardHeight: Value(item.boardSize?.height),
       );
 
   static ItemsCompanion _schedulingCompanion(SchedulingState s) =>

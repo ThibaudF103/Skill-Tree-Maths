@@ -423,4 +423,42 @@ void main() {
     expect((await tester.runAsync(store.notes))!, isEmpty);
     await unmountTestApp(tester);
   });
+
+  test('lasso : prend les traits entourés, sans toucher à l\'écriture', () {
+    final c = InkEditorController(
+      const InkDrawing([
+        InkStroke(
+          points: [
+            (x: 100, y: 100, pressure: 0.5),
+            (x: 150, y: 120, pressure: 0.5),
+          ],
+          color: 0xFF000000,
+          width: 3,
+        ),
+        InkStroke(
+          points: [
+            (x: 500, y: 500, pressure: 0.5),
+            (x: 520, y: 520, pressure: 0.5),
+          ],
+          color: 0xFF000000,
+          width: 3,
+        ),
+      ]),
+    );
+    addTearDown(c.dispose);
+    c.select(InkMode.lasso);
+    final before = c.ink;
+    c.down((x: 50, y: 50, pressure: 0.5));
+    c.move((x: 200, y: 50, pressure: 0.5));
+    c.move((x: 200, y: 200, pressure: 0.5));
+    c.move((x: 50, y: 200, pressure: 0.5));
+    expect(c.up(), isFalse);
+    expect(identical(c.ink, before), isTrue);
+    expect(c.selection, {0});
+    final part = c.selectedInk;
+    expect(part.strokes, hasLength(1));
+    expect(part.bounds!.left, closeTo(20, 1e-9));
+    c.clearSelection();
+    expect(c.selection, isEmpty);
+  });
 }

@@ -4,14 +4,16 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:verger_core/verger_core.dart';
-
 import 'package:verger_data/verger_data.dart';
 
 import '../../app/app_scope.dart';
 import '../../ui/graph_viewer.dart';
 import '../items/item_detail_page.dart';
+import '../items/written_item_dialog.dart';
+import '../notes/ink_editor.dart' show inkColors;
 import '../trees/trees_page.dart';
 import 'board_canvas.dart';
+import 'board_focus.dart';
 
 /// Vue « Tableau » : toute la hiérarchie sur une toile infinie, les nœuds en
 /// régions imbriquées et les connaissances en cartes (voir docs/TABLEAU.md).
@@ -33,6 +35,19 @@ class BoardPage extends StatefulWidget {
 
   @override
   State<BoardPage> createState() => _BoardPageState();
+}
+
+/// Outil du mode édition.
+enum BoardTool {
+  /// Déplacer et redimensionner cartes et régions.
+  move,
+
+  /// Écrire au stylet (ou à la souris) sur le tableau ; le bout gomme du
+  /// stylet efface.
+  write,
+
+  /// Prendre des traits au lasso, pour en faire une connaissance.
+  lasso,
 }
 
 class _BoardPageState extends State<BoardPage> {
@@ -67,6 +82,15 @@ class _BoardPageState extends State<BoardPage> {
 
   /// Doigts (ou pointeurs) posés sur le tableau.
   final _pointers = <int>{};
+
+  /// Doigts posés (une paume compte comme un doigt).
+  final _touches = <int>{};
+
+  /// Stylets et souris posés : tant qu'il y en a un, les doigts (la paume
+  /// posée) sont ignorés.
+  final _pens = <int>{};
+
+  static bool _isTouch(PointerEvent e) => e.kind == PointerDeviceKind.touch;
   final _canvasKey = GlobalKey();
 
   /// Une modification est en cours d'enregistrement : pas de nouveau geste
@@ -80,6 +104,27 @@ class _BoardPageState extends State<BoardPage> {
 
   /// Un glissé vient d'avoir lieu : le toucher qui le termine n'ouvre rien.
   var _suppressTap = false;
+
+  // --- Écriture sur le tableau ---------------------------------------------
+
+  var _tool = BoardTool.move;
+  StreamSubscription<List<BoardStroke>>? _strokesSub;
+  StreamSubscription<List<Note>>? _notesSub;
+  List<BoardStroke> _strokes = const [];
+
+  /// Partie écrite à la main de chaque connaissance qui en a une.
+  Map<String, InkDrawing> _writtenInk = const {};
+
+  /// Trait ou lasso en cours (au stylet ou à la souris).
+  _InkGesture? _ink;
+  final _liveStroke = ValueNotifier<InkStroke?>(null);
+  final _lasso = ValueNotifier<List<InkVertex>>(const []);
+
+  /// Traits pris au lasso.
+  Set<String> _selected = const {};
+
+  /// Traits gommés, cachés en attendant leur retrait de la base.
+  final _erased = <String>{};
 
   @override
   void didChangeDependencies() {
@@ -95,6 +140,33 @@ class _BoardPageState extends State<BoardPage> {
       _generation = board.generation;
       _rebuild();
     });
+    _strokesSub = store.watchBoardStrokes().listen((strokes) {
+      final ids = {for (final s in strokes) s.id};
+      _strokes = strokes;
+      _erased.retainAll(ids);
+      final pending = _pendingLive;
+      if (pending != null && ids.contains(pending.id)) {
+        _pendingLive = null;
+        _clearLive(pending.live);
+      }
+      _selected = _selected.intersection(ids);
+      _rebuild();
+    });
+    _notesSub = store.watchNotes().listen((notes) {
+      // La partie écrite : la plus ancienne note-verso avec de l'écriture.
+      final ink = <String, InkDrawing>{};
+      final sorted = [...notes]
+        ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+      for (final n in sorted) {
+        final drawing = n.ink;
+        if (n.itemId == null || n.isReviewAttempt) continue;
+        if (drawing == null || drawing.isEmpty) continue;
+        ink.putIfAbsent(n.itemId!, () => drawing);
+      }
+      _writtenInk = ink;
+      _rebuild();
+    });
+    boardFocus.addListener(_focusRequested);
     store.boardViewport().then((view) {
       if (!mounted) return;
       _savedView = view;
@@ -107,6 +179,11 @@ class _BoardPageState extends State<BoardPage> {
   @override
   void dispose() {
     _sub?.cancel();
+    _strokesSub?.cancel();
+    _notesSub?.cancel();
+    boardFocus.removeListener(_focusRequested);
+    _liveStroke.dispose();
+    _lasso.dispose();
     _saveView?.cancel();
     _controller.dispose();
     super.dispose();
@@ -129,6 +206,8 @@ class _BoardPageState extends State<BoardPage> {
               item.scheduling,
               scope.scheduler.retrievability(item.scheduling, now),
             ),
+      writtenInk: _writtenInk,
+      strokes: _strokes,
     );
     final previous = _scene;
     setState(() {
@@ -157,6 +236,7 @@ class _BoardPageState extends State<BoardPage> {
       );
     }
     _applyInitialView();
+    _focusRequested();
     if (layout.hasChanges) {
       if (_saving) {
         _rebuildAfterSave = true;
@@ -275,7 +355,301 @@ class _BoardPageState extends State<BoardPage> {
 
   void _setEditing(bool editing) {
     _cancelGesture();
-    setState(() => _editing = editing);
+    _cancelInk();
+    setState(() {
+      _editing = editing;
+      _selected = const {};
+    });
+  }
+
+  void _setTool(BoardTool tool) {
+    _cancelInk();
+    setState(() {
+      _tool = tool;
+      _selected = const {};
+    });
+  }
+
+  // --- Écriture, gomme, lasso ------------------------------------------------
+
+  /// Le stylet et la souris écrivent ou prennent au lasso ; le doigt
+  /// déplace la vue (la paume posée n'écrit pas).
+  void _startInk(PointerDownEvent event) {
+    final kind = event.kind;
+    final pen =
+        kind == PointerDeviceKind.stylus ||
+        kind == PointerDeviceKind.invertedStylus ||
+        (kind == PointerDeviceKind.mouse &&
+            event.buttons == kPrimaryMouseButton);
+    if (!pen || _committing) return;
+    final at = _boardPoint(event.position);
+    if (at == null) return;
+    final mode = _tool == BoardTool.lasso
+        ? _InkMode.lasso
+        : kind == PointerDeviceKind.invertedStylus
+        ? _InkMode.erase
+        : _InkMode.write;
+    setState(() {
+      _ink = _InkGesture(
+        pointer: event.pointer,
+        mode: mode,
+        matrix: _controller.value.clone(),
+      );
+      if (mode == _InkMode.lasso) _selected = const {};
+    });
+    _addInkPoint(at, event);
+  }
+
+  void _moveInk(PointerMoveEvent event) {
+    final g = _ink!;
+    // La vue reste immobile pendant le trait.
+    if (_controller.value != g.matrix) _setView(g.matrix.clone());
+    final at = _boardPoint(event.position);
+    if (at != null) _addInkPoint(at, event);
+  }
+
+  void _addInkPoint(BoardPoint at, PointerEvent event) {
+    final g = _ink!;
+    final pressure = event.pressureMax > event.pressureMin
+        ? ((event.pressure - event.pressureMin) /
+                  (event.pressureMax - event.pressureMin))
+              .clamp(0.0, 1.0)
+        : 0.5;
+    switch (g.mode) {
+      case _InkMode.write:
+        final last = g.points.lastOrNull;
+        if (last != null &&
+            (at.x - last.x).abs() + (at.y - last.y).abs() < 0.8) {
+          return;
+        }
+        g.points.add((x: at.x, y: at.y, pressure: pressure));
+        _liveStroke.value = g.live = InkStroke(
+          points: List.of(g.points),
+          color: inkColors.first.color,
+          width: _strokeWidth,
+        );
+      case _InkMode.lasso:
+        g.points.add((x: at.x, y: at.y, pressure: pressure));
+        _lasso.value = [for (final p in g.points) (x: p.x, y: p.y)];
+      case _InkMode.erase:
+        final radius = 10 / g.matrix.getMaxScaleOnAxis();
+        final hit = {
+          for (final s in _strokes)
+            // D'abord le rectangle englobant (peu coûteux), puis le trait.
+            if (!_erased.contains(s.id) &&
+                s.bounds.inflate(radius).containsPoint(at) &&
+                s.absolute.hits(at.x, at.y, radius))
+              s.id,
+        };
+        if (hit.isNotEmpty) {
+          setState(() {
+            _erased.addAll(hit);
+            g.erased.addAll(hit);
+          });
+        }
+    }
+  }
+
+  /// Épaisseur du stylo sur le tableau, en unités du tableau.
+  static const _strokeWidth = 3.5;
+
+  Future<void> _endInk() async {
+    final g = _ink!;
+    setState(() => _ink = null);
+    final store = AppScope.of(context).store;
+    final messenger = ScaffoldMessenger.of(context);
+    switch (g.mode) {
+      case _InkMode.write:
+        if (g.points.isEmpty) return;
+        try {
+          final saved = await store.addBoardStroke(
+            InkStroke(
+              points: List.unmodifiable(g.points),
+              color: inkColors.first.color,
+              width: _strokeWidth,
+            ),
+          );
+          // Le trait en cours reste affiché jusqu'à ce que l'écriture
+          // enregistrée le montre (pas de trou) ; un nouveau trait
+          // commencé entre-temps n'est pas effacé.
+          if (_strokes.any((s) => s.id == saved.id)) {
+            _clearLive(g.live);
+          } else {
+            _pendingLive = (id: saved.id, live: g.live);
+          }
+        } catch (e) {
+          _clearLive(g.live);
+          messenger.showSnackBar(SnackBar(content: Text(_errorMessage(e))));
+        }
+      case _InkMode.lasso:
+        final polygon = [for (final p in g.points) (x: p.x, y: p.y)];
+        _lasso.value = const [];
+        setState(() {
+          _selected = {
+            for (final s in _strokes)
+              if (!_erased.contains(s.id) && s.absolute.inLasso(polygon)) s.id,
+          };
+        });
+      case _InkMode.erase:
+        if (g.erased.isEmpty) return;
+        final deletion = await store.deleteBoardStrokes(g.erased);
+        messenger.hideCurrentSnackBar();
+        messenger.showSnackBar(
+          SnackBar(
+            content: const Text('Écriture effacée'),
+            action: SnackBarAction(
+              label: 'Annuler',
+              onPressed: () => store.undoDeletion(deletion),
+            ),
+          ),
+        );
+    }
+  }
+
+  /// Trait enregistré dont l'affichage attend l'écriture relue.
+  ({String id, InkStroke? live})? _pendingLive;
+
+  /// Retire le trait en cours affiché s'il est encore [live].
+  void _clearLive(InkStroke? live) {
+    if (identical(_liveStroke.value, live)) _liveStroke.value = null;
+  }
+
+  void _cancelInk() {
+    final g = _ink;
+    if (g == null) return;
+    _clearLive(g.live);
+    _lasso.value = const [];
+    setState(() {
+      _ink = null;
+      _erased.removeAll(g.erased);
+    });
+  }
+
+  /// Efface les traits pris au lasso.
+  Future<void> _eraseSelection() async {
+    final ids = _selected;
+    if (ids.isEmpty) return;
+    final store = AppScope.of(context).store;
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() {
+      _erased.addAll(ids);
+      _selected = const {};
+    });
+    final deletion = await store.deleteBoardStrokes(ids);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        content: const Text('Écriture effacée'),
+        action: SnackBarAction(
+          label: 'Annuler',
+          onPressed: () => store.undoDeletion(deletion),
+        ),
+      ),
+    );
+  }
+
+  /// « Créer une connaissance » avec les traits pris au lasso : sa partie
+  /// écrite est leur écriture, ramenée dans la carte ; son nœud est la
+  /// région la plus profonde sous le centre de la sélection (« Non
+  /// classées » hors de toute région) ; la carte prend la place des traits.
+  Future<void> _createFromSelection() async {
+    if (_creating) return;
+    setState(() => _creating = true);
+    try {
+      await _createFromSelectionOnce();
+    } finally {
+      if (mounted) setState(() => _creating = false);
+    }
+  }
+
+  /// Une création en cours (dialogue ouvert ou enregistrement) : la barre
+  /// de la sélection est inactive, la même écriture ne devient pas deux
+  /// connaissances.
+  var _creating = false;
+
+  Future<void> _createFromSelectionOnce() async {
+    final nodes = _nodes, items = _items, scene = _scene;
+    final chosen = [
+      for (final s in _strokes)
+        if (_selected.contains(s.id)) s,
+    ];
+    if (chosen.isEmpty || nodes == null || items == null || scene == null) {
+      return;
+    }
+    final store = AppScope.of(context).store;
+    final messenger = ScaffoldMessenger.of(context);
+    final area = chosen.map((s) => s.bounds).reduce((a, b) => a.union(b));
+    final center = BoardPoint(
+      area.x + area.width / 2,
+      area.y + area.height / 2,
+    );
+    final target =
+        BoardEditor(nodes, items).regionAt(center) ?? KnowledgeNode.unsortedId;
+    final ink = InkDrawing([
+      for (final s in chosen) s.absolute,
+    ]).normalized(margin: 12);
+    final b = ink.bounds!;
+    // Carte : l'écriture, ses marges, le titre et le glyphe.
+    final size = scene.config.cardSizeFor(
+      b.right + 12 + 18,
+      b.bottom + 12 + 38,
+    );
+    final choice = await showWrittenItemDialog(
+      context,
+      nodeId: target,
+      ink: ink,
+    );
+    if (choice == null || !mounted) return;
+    // À la place des traits, si la branche est celle sous la sélection.
+    final placement =
+        choice.nodeId == target && target != KnowledgeNode.unsortedId
+        ? BoardEditor(
+            _nodes ?? nodes,
+            _items ?? items,
+          ).placeNewCard(target, area.topLeft, size)
+        : null;
+    try {
+      await store.createWrittenItem(
+        nodeId: choice.nodeId,
+        kind: choice.kind,
+        title: choice.title,
+        ink: ink,
+        placement: placement,
+        boardSize: size,
+        consumedStrokes: [for (final s in chosen) s.id],
+      );
+      if (!mounted) return;
+      setState(() => _selected = const {});
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Connaissance créée')),
+      );
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(_errorMessage(e))));
+    }
+  }
+
+  /// « Voir sur le tableau » : centre la vue sur la carte demandée, dès
+  /// qu'elle est sur le tableau.
+  void _focusRequested() {
+    final id = boardFocus.value;
+    final scene = _scene;
+    if (id == null || scene == null || _viewport.isEmpty) return;
+    final card = scene.cards.where((c) => c.item.id == id).firstOrNull;
+    if (card == null) return;
+    boardFocus.value = null;
+    _viewApplied = true;
+    const scale = 1.0;
+    _setView(
+      Matrix4.identity()
+        ..translateByDouble(
+          _viewport.width / 2 - card.rect.center.dx * scale,
+          _viewport.height / 2 - card.rect.center.dy * scale,
+          0,
+          1,
+        )
+        ..scaleByDouble(scale, scale, scale, 1),
+    );
   }
 
   /// Point du tableau sous un point de l'écran.
@@ -295,7 +669,11 @@ class _BoardPageState extends State<BoardPage> {
         _gesture != null ||
         _committing ||
         _awaitingGeneration != null ||
-        _pointers.isNotEmpty ||
+        // Un stylet n'est pas gêné par une paume posée ; un doigt ne
+        // commence rien pendant qu'un autre doigt ou un stylet est posé.
+        (_isTouch(event)
+            ? _touches.isNotEmpty || _pens.isNotEmpty
+            : _pens.isNotEmpty) ||
         nodes == null ||
         items == null ||
         (event.kind == PointerDeviceKind.mouse &&
@@ -321,11 +699,31 @@ class _BoardPageState extends State<BoardPage> {
   void _onPointerDown(PointerDownEvent event) {
     _pointers.add(event.pointer);
     if (_pointers.length == 1) _suppressTap = false;
-    // Deuxième doigt : pincer et déplacer la vue l'emportent.
-    if (_pointers.length > 1) _cancelGesture();
+    if (_isTouch(event)) {
+      _touches.add(event.pointer);
+      // Paume posée pendant l'écriture : ignorée.
+      if (_pens.isNotEmpty) return;
+      // Deuxième doigt : pincer et déplacer la vue l'emportent.
+      if (_touches.length > 1) _cancelGesture();
+      return;
+    }
+    _pens.add(event.pointer);
+    if (_pens.length == 1 && _editing && _tool != BoardTool.move) {
+      _startInk(event);
+    }
+  }
+
+  void _releasePointer(PointerEvent event) {
+    _pointers.remove(event.pointer);
+    _touches.remove(event.pointer);
+    _pens.remove(event.pointer);
   }
 
   void _onPointerMove(PointerMoveEvent event) {
+    if (_ink?.pointer == event.pointer) {
+      _moveInk(event);
+      return;
+    }
     final g = _gesture;
     if (g == null || event.pointer != g.pointer) return;
     // La vue reste immobile pendant le geste.
@@ -343,7 +741,11 @@ class _BoardPageState extends State<BoardPage> {
   }
 
   void _onPointerUp(PointerUpEvent event) {
-    _pointers.remove(event.pointer);
+    _releasePointer(event);
+    if (_ink?.pointer == event.pointer) {
+      _endInk();
+      return;
+    }
     final g = _gesture;
     if (g == null || event.pointer != g.pointer) return;
     if (!g.active) {
@@ -355,7 +757,8 @@ class _BoardPageState extends State<BoardPage> {
   }
 
   void _onPointerCancel(PointerCancelEvent event) {
-    _pointers.remove(event.pointer);
+    _releasePointer(event);
+    if (_ink?.pointer == event.pointer) _cancelInk();
     if (_gesture?.pointer == event.pointer) _cancelGesture();
   }
 
@@ -574,7 +977,7 @@ class _BoardPageState extends State<BoardPage> {
                     minScale: BoardPage.minScale,
                     maxScale: BoardPage.maxScale,
                     boundaryMargin: const EdgeInsets.all(double.infinity),
-                    panEnabled: _gesture == null,
+                    panEnabled: _gesture == null && _ink == null,
                     child: BoardCanvas(
                       key: _canvasKey,
                       scene: scene,
@@ -582,9 +985,13 @@ class _BoardPageState extends State<BoardPage> {
                       viewport: viewport,
                       onOpenItem: _openItem,
                       onOpenNode: _openNode,
-                      editing: _editing,
+                      editing: _editing && _tool == BoardTool.move,
                       drag: _drag,
                       onEditDown: _onEditDown,
+                      liveStroke: _liveStroke,
+                      lasso: _lasso,
+                      selectedStrokes: _selected,
+                      hiddenStrokes: _erased,
                     ),
                   ),
                 ),
@@ -594,17 +1001,92 @@ class _BoardPageState extends State<BoardPage> {
               right: 16,
               top: 16,
               child: SafeArea(
-                child: FilterChip(
-                  avatar: const Icon(Icons.edit_outlined),
-                  label: const Text('Édition'),
-                  tooltip: 'Déplacer et redimensionner cartes et régions',
-                  selected: _editing,
-                  showCheckmark: false,
-                  elevation: 2,
-                  onSelected: _setEditing,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    FilterChip(
+                      avatar: const Icon(Icons.edit_outlined),
+                      label: const Text('Édition'),
+                      tooltip:
+                          'Déplacer, redimensionner, écrire au stylet sur le '
+                          'tableau',
+                      selected: _editing,
+                      showCheckmark: false,
+                      elevation: 2,
+                      onSelected: _setEditing,
+                    ),
+                    if (_editing) ...[
+                      const SizedBox(height: 8),
+                      Material(
+                        elevation: 2,
+                        borderRadius: BorderRadius.circular(24),
+                        child: SegmentedButton<BoardTool>(
+                          segments: const [
+                            ButtonSegment(
+                              value: BoardTool.move,
+                              icon: Icon(Icons.open_with),
+                              label: Text('Déplacer'),
+                            ),
+                            ButtonSegment(
+                              value: BoardTool.write,
+                              icon: Icon(Icons.draw_outlined),
+                              label: Text('Écrire'),
+                            ),
+                            ButtonSegment(
+                              value: BoardTool.lasso,
+                              icon: Icon(Icons.gesture),
+                              label: Text('Lasso'),
+                            ),
+                          ],
+                          selected: {_tool},
+                          showSelectedIcon: false,
+                          onSelectionChanged: (s) => _setTool(s.first),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
             ),
+            if (_selected.isNotEmpty)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 24,
+                child: SafeArea(
+                  child: Center(
+                    child: Material(
+                      elevation: 4,
+                      borderRadius: BorderRadius.circular(28),
+                      child: Padding(
+                        padding: const EdgeInsets.all(8),
+                        child: Wrap(
+                          spacing: 8,
+                          children: [
+                            FilledButton.icon(
+                              onPressed: _creating
+                                  ? null
+                                  : _createFromSelection,
+                              icon: const Icon(Icons.add_card),
+                              label: const Text('Créer une connaissance'),
+                            ),
+                            OutlinedButton.icon(
+                              onPressed: _creating ? null : _eraseSelection,
+                              icon: const Icon(Icons.delete_outline),
+                              label: const Text('Effacer'),
+                            ),
+                            TextButton(
+                              onPressed: () =>
+                                  setState(() => _selected = const {}),
+                              child: const Text('Désélectionner'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             Positioned(
               right: 16,
               bottom: 16,
@@ -658,4 +1140,30 @@ class _EditGesture {
 
   /// Point du tableau sous le doigt.
   var at = const BoardPoint(0, 0);
+}
+
+enum _InkMode { write, erase, lasso }
+
+/// Trait, gomme ou lasso en cours (un seul stylet ou souris).
+class _InkGesture {
+  _InkGesture({
+    required this.pointer,
+    required this.mode,
+    required this.matrix,
+  });
+
+  final int pointer;
+  final _InkMode mode;
+
+  /// Vue au début du geste, maintenue pendant le geste.
+  final Matrix4 matrix;
+
+  /// Points, en coordonnées du tableau.
+  final points = <InkPoint>[];
+
+  /// Traits touchés par la gomme.
+  final erased = <String>{};
+
+  /// Dernier état affiché du trait en cours.
+  InkStroke? live;
 }

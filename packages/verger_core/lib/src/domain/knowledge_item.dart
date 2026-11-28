@@ -18,6 +18,7 @@ final class KnowledgeItem {
     this.suspended = false,
     this.scheduling = SchedulingState.initial,
     this.boardPosition,
+    this.boardSize,
   });
 
   final String id;
@@ -48,4 +49,8 @@ final class KnowledgeItem {
   /// Coin supérieur gauche de la carte sur le tableau ; `null` tant qu'elle
   /// n'est pas placée. Sa taille découle du contenu (fixe pour l'instant).
   final BoardPoint? boardPosition;
+
+  /// Taille de la carte, tirée de sa partie écrite (écriture manuscrite) ;
+  /// `null` : taille par défaut.
+  final BoardSize? boardSize;
 }
