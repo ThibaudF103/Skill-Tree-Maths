@@ -172,4 +172,78 @@ void main() {
     expect(emissions.last.single.id, lp.id);
     await store.close();
   });
+
+  test('références posées à un endroit : jamais sur les autres, avec la '
+      'vraie taille des cartes', () async {
+    final (store, a, b) = await seeded();
+    final lp = await store.createLesson('LP 12');
+    await store.addLessonRefs(lp.id, [a.id], at: const BoardPoint(0, 0));
+    final big = await store.createWrittenItem(
+      nodeId: a.nodeId,
+      kind: ItemKind.definition,
+      title: 'Grande',
+      boardSize: (width: 400.0, height: 300.0),
+    );
+    final added = await store.addLessonRefs(lp.id, [
+      big.id,
+      b.id,
+    ], at: const BoardPoint(0, 0));
+    final sizes = {
+      a.id: (220.0, 96.0),
+      b.id: (220.0, 96.0),
+      big.id: (400.0, 300.0),
+    };
+    final rects = [
+      for (final r in await store.lessonRefs(lp.id))
+        BoardRect.at(r.position, sizes[r.itemId]!.$1, sizes[r.itemId]!.$2),
+    ];
+    expect(added, hasLength(2));
+    for (var i = 0; i < rects.length; i++) {
+      for (var j = i + 1; j < rects.length; j++) {
+        expect(rects[i].overlaps(rects[j]), isFalse, reason: '$i / $j');
+      }
+    }
+    await store.close();
+  });
+
+  test('connaissance écrite sur une leçon : référencée sur la leçon, dans '
+      '« Non classées », en une transaction', () async {
+    final (store, _, _) = await seeded();
+    final lp = await store.createLesson('LP 12');
+    final s = await store.addBoardStroke(_stroke, lessonId: lp.id);
+    final item = await store.createWrittenItem(
+      nodeId: KnowledgeNode.unsortedId,
+      kind: ItemKind.definition,
+      ink: InkDrawing([s.absolute]).normalized(),
+      consumedStrokes: [s.id],
+      lessonRef: (lessonId: lp.id, at: const BoardPoint(40, 60)),
+    );
+    expect(item.nodeId, KnowledgeNode.unsortedId);
+    expect(item.boardPosition, equals(null));
+    final ref = (await store.lessonRefs(lp.id)).single;
+    expect((ref.itemId, ref.position), (item.id, const BoardPoint(40, 60)));
+    expect(await store.boardStrokes(lessonId: lp.id), isEmpty);
+    await store.close();
+  });
+
+  test('annuler un effacement après la suppression de sa leçon : message '
+      'clair, rien de cassé', () async {
+    final (store, _, _) = await seeded();
+    final lp = await store.createLesson('LP 12');
+    final s = await store.addBoardStroke(_stroke, lessonId: lp.id);
+    final erased = await store.deleteBoardStrokes([s.id]);
+    await store.deleteLesson(lp.id);
+    await expectLater(
+      store.undoDeletion(erased),
+      throwsA(
+        isA<StateError>().having(
+          (e) => e.message,
+          'message',
+          contains('sa leçon a été supprimée'),
+        ),
+      ),
+    );
+    expect(await store.boardStrokes(all: true), isEmpty);
+    await store.close();
+  });
 }

@@ -41,31 +41,47 @@ final class LessonRef {
   final String? note;
 }
 
-/// Place libre pour [count] nouvelles références de taille [cardWidth] ×
-/// [cardHeight], sous celles déjà posées ([taken] : leurs rectangles), en
-/// rangées de [columns] cartes à partir de ([left], [top]) si le tableau
-/// est vide. Déterministe.
+/// Places de nouvelles références de tailles [sizes], en rangées de
+/// [columns] cases : à partir de [at] s'il est donné, sinon sous les
+/// références déjà posées ([taken] : leurs rectangles), ou en (0, 0) sur un
+/// tableau vide. Les cases ont la taille de la plus grande des nouvelles
+/// cartes (les rangées sont espacées selon la plus haute) ; une case qui
+/// recouvrirait une référence existante est sautée. Déterministe.
 List<BoardPoint> placeLessonRefs(
   List<BoardRect> taken,
-  int count, {
-  double cardWidth = 220,
-  double cardHeight = 96,
+  List<BoardSize> sizes, {
+  BoardPoint? at,
   double gap = 24,
   int columns = 4,
-  double left = 0,
-  double top = 0,
 }) {
-  var y = top;
-  var x0 = left;
-  if (taken.isNotEmpty) {
-    y = taken.map((r) => r.bottom).reduce((a, b) => a > b ? a : b) + gap * 2;
+  if (sizes.isEmpty) return const [];
+  final cellW = sizes.map((s) => s.width).reduce((a, b) => a > b ? a : b);
+  final cellH = sizes.map((s) => s.height).reduce((a, b) => a > b ? a : b);
+  var x0 = 0.0, y0 = 0.0;
+  if (at != null) {
+    x0 = at.x;
+    y0 = at.y;
+  } else if (taken.isNotEmpty) {
+    y0 = taken.map((r) => r.bottom).reduce((a, b) => a > b ? a : b) + gap * 2;
     x0 = taken.map((r) => r.x).reduce((a, b) => a < b ? a : b);
   }
-  return [
-    for (var k = 0; k < count; k++)
-      BoardPoint(
-        x0 + (k % columns) * (cardWidth + gap),
-        y + (k ~/ columns) * (cardHeight + gap),
-      ),
-  ];
+  final placed = <BoardRect>[...taken];
+  final result = <BoardPoint>[];
+  var slot = 0;
+  for (final size in sizes) {
+    while (true) {
+      final p = BoardPoint(
+        x0 + (slot % columns) * (cellW + gap),
+        y0 + (slot ~/ columns) * (cellH + gap),
+      );
+      slot++;
+      final rect = BoardRect.at(p, size.width, size.height);
+      final halo = rect.inflate(gap / 2 - 1e-6);
+      if (placed.any(halo.overlaps)) continue;
+      placed.add(rect);
+      result.add(p);
+      break;
+    }
+  }
+  return result;
 }

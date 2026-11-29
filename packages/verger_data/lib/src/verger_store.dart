@@ -898,18 +898,28 @@ class VergerStore {
   }
 
   /// Efface des traits du tableau (gomme) ; renvoie de quoi les remettre.
-  Future<Deletion> deleteBoardStrokes(Iterable<String> ids) =>
-      _db.transaction(() async {
-        final rows = await (_db.select(
-          _db.boardStrokes,
-        )..where((b) => b.id.isIn(ids))).get();
-        await (_db.delete(_db.boardStrokes)..where((b) => b.id.isIn(ids))).go();
-        return Deletion._(() async {
-          for (final row in rows) {
-            await _db.into(_db.boardStrokes).insertOnConflictUpdate(row);
-          }
-        });
+  Future<Deletion> deleteBoardStrokes(Iterable<String> ids) => _db.transaction(
+    () async {
+      final rows = await (_db.select(
+        _db.boardStrokes,
+      )..where((b) => b.id.isIn(ids))).get();
+      await (_db.delete(_db.boardStrokes)..where((b) => b.id.isIn(ids))).go();
+      return Deletion._(() async {
+        // Un trait d'une leçon supprimée entre-temps ne revient pas.
+        final lessons = {for (final l in await this.lessons()) l.id};
+        final kept = [
+          for (final row in rows)
+            if (row.lessonId == null || lessons.contains(row.lessonId)) row,
+        ];
+        if (kept.isEmpty && rows.isNotEmpty) {
+          throw StateError('Écriture non rétablie : sa leçon a été supprimée.');
+        }
+        for (final row in kept) {
+          await _db.into(_db.boardStrokes).insertOnConflictUpdate(row);
+        }
       });
+    },
+  );
 
   /// Traits lisibles (une ligne illisible est ignorée, pas perdue).
   static List<BoardStroke> _toStrokes(List<BoardStrokeRow> rows) => [
@@ -958,6 +968,9 @@ class VergerStore {
   /// - [annex] : zone d'un PDF ou extrait d'une vidéo, rattaché comme recto.
   /// - [consumedStrokes] : traits du tableau devenus cette connaissance,
   ///   retirés de l'écriture libre.
+  /// - [lessonRef] : écrite sur un tableau de leçon, la connaissance y est
+  ///   aussi référencée, à cet endroit (sa place officielle reste sa
+  ///   région).
   Future<KnowledgeItem> createWrittenItem({
     required String nodeId,
     required ItemKind kind,
@@ -968,7 +981,11 @@ class VergerStore {
     BoardSize? boardSize,
     ItemAnnex? annex,
     Iterable<String> consumedStrokes = const [],
+    ({String lessonId, BoardPoint at})? lessonRef,
   }) => _db.transaction(() async {
+    if (lessonRef != null && await lesson(lessonRef.lessonId) == null) {
+      throw StateError(_vanished);
+    }
     if (nodeId == KnowledgeNode.unsortedId) await _ensureUnsorted();
     if (await node(nodeId) == null) throw StateError(_vanished);
     final now = _now();
@@ -1022,6 +1039,9 @@ class VergerStore {
       await (_db.delete(
         _db.boardStrokes,
       )..where((b) => b.id.isIn(consumed))).go();
+    }
+    if (lessonRef != null) {
+      await addLessonRefs(lessonRef.lessonId, [item.id], at: lessonRef.at);
     }
     return item;
   });
@@ -1563,20 +1583,11 @@ class VergerStore {
           sizes[r.itemId]?.height ?? config.cardHeight,
         ),
     ];
-    final spots = at != null
-        ? placeLessonRefs(
-            const [],
-            items.length,
-            left: at.x,
-            top: at.y,
-            cardWidth: BoardLayoutConfig.maxCardWidth,
-            cardHeight: config.cardHeight,
-          )
-        : placeLessonRefs(
-            taken,
-            items.length,
-            cardWidth: BoardLayoutConfig.maxCardWidth,
-          );
+    // Jamais sur une référence existante, avec la vraie taille des cartes.
+    final spots = placeLessonRefs(taken, [
+      for (final it in items)
+        it.boardSize ?? (width: config.cardWidth, height: config.cardHeight),
+    ], at: at);
     final added = [
       for (final (k, it) in items.indexed)
         LessonRef(lessonId: lessonId, itemId: it.id, position: spots[k]),

@@ -7,7 +7,8 @@ import 'board_fixtures.dart';
 
 void main() {
   test('nouvelles références : en rangées, sous celles déjà posées', () {
-    final empty = placeLessonRefs(const [], 5, columns: 2);
+    const card = (width: 220.0, height: 96.0);
+    final empty = placeLessonRefs(const [], List.filled(5, card), columns: 2);
     expect(empty, const [
       BoardPoint(0, 0),
       BoardPoint(244, 0),
@@ -15,11 +16,41 @@ void main() {
       BoardPoint(244, 120),
       BoardPoint(0, 240),
     ]);
-    final below = placeLessonRefs(const [
-      BoardRect(100, 50, 220, 96),
-      BoardRect(400, 300, 220, 96),
-    ], 1);
+    final below = placeLessonRefs(
+      const [BoardRect(100, 50, 220, 96), BoardRect(400, 300, 220, 96)],
+      [card],
+    );
     expect(below.single, const BoardPoint(100, 396 + 48));
+  });
+
+  test('à un endroit donné : jamais sur une référence existante ; rangées '
+      'espacées selon la plus haute carte', () {
+    const card = (width: 220.0, height: 96.0);
+    const tall = (width: 300.0, height: 260.0);
+    final spots = placeLessonRefs(
+      const [BoardRect(0, 0, 220, 96)],
+      [card, tall, card],
+      at: const BoardPoint(0, 0),
+      columns: 2,
+    );
+    final rects = [
+      for (final (i, p) in spots.indexed)
+        BoardRect.at(
+          p,
+          [card, tall, card][i].width,
+          [card, tall, card][i].height,
+        ),
+    ];
+    for (final r in rects) {
+      expect(r.overlaps(const BoardRect(0, 0, 220, 96)), isFalse);
+    }
+    for (var i = 0; i < rects.length; i++) {
+      for (var j = i + 1; j < rects.length; j++) {
+        expect(rects[i].overlaps(rects[j]), isFalse);
+      }
+    }
+    // Deuxième rangée sous la grande carte.
+    expect(spots.last.y, greaterThanOrEqualTo(260));
   });
 
   group('archive', () {
