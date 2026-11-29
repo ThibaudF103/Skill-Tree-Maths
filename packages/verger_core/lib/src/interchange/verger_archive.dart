@@ -8,6 +8,7 @@ import '../domain/item_kind.dart';
 import '../domain/item_link.dart';
 import '../domain/knowledge_item.dart';
 import '../domain/knowledge_node.dart';
+import '../domain/lesson.dart';
 import '../domain/note.dart';
 import '../domain/prerequisites.dart';
 import '../domain/rating.dart';
@@ -47,6 +48,8 @@ final class VergerArchive {
     this.boardStrokes = const [],
     this.links = const [],
     this.droppedLinks = 0,
+    this.lessons = const [],
+    this.lessonRefs = const [],
     this.settings,
     this.title,
   });
@@ -63,12 +66,14 @@ final class VergerArchive {
   ///
   /// 7 : écriture libre sur le tableau (`boardInk`), qu'une version plus
   /// ancienne perdrait.
+  /// 8 : tableaux de leçon (`lessons`), qu'une version plus ancienne
+  /// perdrait.
   ///
   /// La géométrie du tableau (`board` des nœuds et des connaissances,
   /// `cardSize` d'une carte d'une taille propre) est facultative et ne
   /// change pas la version : une version plus ancienne l'ignore, et la mise
   /// en page automatique la recrée.
-  static const currentVersion = 7;
+  static const currentVersion = 8;
 
   final List<KnowledgeNode> nodes;
   final List<KnowledgeItem> items;
@@ -99,6 +104,11 @@ final class VergerArchive {
 
   /// Liens de l'archive écartés à la lecture (inutilisables).
   final int droppedLinks;
+
+  /// Tableaux de leçon et leurs références (sauvegarde seulement : un
+  /// paquet n'en emporte pas).
+  final List<Lesson> lessons;
+  final List<LessonRef> lessonRefs;
 
   /// Liens utilisables parmi [links] (forme canonique, sans doublon) ; les
   /// autres sont comptés. [unreadable] : nombre de liens lus au départ, si
@@ -338,6 +348,27 @@ final class VergerArchive {
         boardStrokes: [
           for (final b in list('boardInk')) ?_boardStroke(b, date),
         ],
+        lessons: [
+          for (final l in list('lessons'))
+            Lesson(
+              id: l['id'] as String,
+              title: l['title'] as String,
+              description: l['description'] as String?,
+              sortIndex: (l['sortIndex'] as num?)?.toInt() ?? 0,
+              createdAt: date(l['createdAt']),
+            ),
+        ],
+        lessonRefs: [
+          for (final l in list('lessons'))
+            for (final r in (l['refs'] as List? ?? const []))
+              if (_numbers([(r as Map)['x'], r['y']], 2) case final p?)
+                LessonRef(
+                  lessonId: l['id'] as String,
+                  itemId: r['item'] as String,
+                  position: BoardPoint(p[0], p[1]),
+                  note: r['note'] as String?,
+                ),
+        ],
       );
       archive.validate();
       return archive;
@@ -369,6 +400,7 @@ final class VergerArchive {
         origin: BoardPoint(origin[0], origin[1]),
         stroke: ink.strokes.single,
         createdAt: date(b['createdAt']),
+        lessonId: b['lesson'] as String?,
       );
     } on FormatException {
       return null;
@@ -483,6 +515,17 @@ final class VergerArchive {
     unique(anchors.map((a) => a.id), 'Ancre');
     unique(notes.map((n) => n.id), 'Note');
     unique(boardStrokes.map((b) => b.id), 'Trait du tableau');
+    unique(lessons.map((l) => l.id), 'Leçon');
+    final lessonIds = {for (final l in lessons) l.id};
+    unique(
+      lessonRefs.map((r) => '${r.lessonId} ${r.itemId}'),
+      'Référence de leçon',
+    );
+    for (final b in boardStrokes) {
+      if (b.lessonId != null && !lessonIds.contains(b.lessonId)) {
+        throw const ArchiveFormatException('Trait d\'une leçon inconnue');
+      }
+    }
     final documentIds = {for (final d in documents) d.id};
     for (final a in anchors) {
       if (!itemIds.contains(a.itemId) || !documentIds.contains(a.documentId)) {
@@ -532,6 +575,11 @@ final class VergerArchive {
     if (PrerequisiteGraph(prerequisites).order(itemIds.toList()) == null) {
       throw const ArchiveFormatException('Cycle dans les prérequis');
     }
+    for (final r in lessonRefs) {
+      if (!lessonIds.contains(r.lessonId) || !itemIds.contains(r.itemId)) {
+        throw const ArchiveFormatException('Référence de leçon inconnue');
+      }
+    }
     for (final r in reviews) {
       if (!itemIds.contains(r.itemId)) {
         throw const ArchiveFormatException(
@@ -545,7 +593,9 @@ final class VergerArchive {
   /// tableau, la 6 si elle contient des tentatives de révision (jamais un
   /// paquet) ; sinon la 5, qu'une version plus ancienne de l'appli lit sans
   /// rien perdre.
-  int get writtenVersion => boardStrokes.isNotEmpty
+  int get writtenVersion => lessons.isNotEmpty
+      ? 8
+      : boardStrokes.isNotEmpty
       ? 7
       : notes.any((n) => n.isReviewAttempt)
       ? 6
@@ -683,6 +733,28 @@ final class VergerArchive {
             'y': b.origin.y,
             'ink': InkDrawing([b.stroke]).toJson(),
             'createdAt': b.createdAt.toUtc().toIso8601String(),
+            'lesson': ?b.lessonId,
+          },
+      ],
+    if (lessons.isNotEmpty)
+      'lessons': [
+        for (final l in lessons)
+          {
+            'id': l.id,
+            'title': l.title,
+            'description': ?l.description,
+            'sortIndex': l.sortIndex,
+            'createdAt': l.createdAt.toUtc().toIso8601String(),
+            'refs': [
+              for (final r in lessonRefs)
+                if (r.lessonId == l.id)
+                  {
+                    'item': r.itemId,
+                    'x': r.position.x,
+                    'y': r.position.y,
+                    'note': ?r.note,
+                  },
+            ],
           },
       ],
     'reviews': [
