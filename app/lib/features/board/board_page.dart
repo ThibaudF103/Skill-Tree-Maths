@@ -65,7 +65,7 @@ class _BoardPageState extends State<BoardPage>
   late final _move = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 450),
-  );
+  )..addListener(_onMoveTick);
   Matrix4Tween? _moveTween;
 
   /// Résultat mis en évidence un instant (carte ou région).
@@ -499,6 +499,12 @@ class _BoardPageState extends State<BoardPage>
   /// Vue changée par l'utilisateur : retenue après un court délai.
   void _onTransform() {
     if (_programmatic) return;
+    _scheduleSaveView();
+  }
+
+  /// Retient la vue après un court délai (déplacement par l'utilisateur, ou
+  /// saut voulu : plan réduit, recherche).
+  void _scheduleSaveView() {
     _saveView?.cancel();
     _saveView = Timer(const Duration(milliseconds: 800), () {
       final scene = _scene;
@@ -864,6 +870,21 @@ class _BoardPageState extends State<BoardPage>
         : kind == PointerDeviceKind.invertedStylus
         ? _InkMode.erase
         : _InkMode.write;
+    // De trop loin, l'écriture n'est pas dessinée : ni gomme ni lasso sur
+    // ce qu'on ne voit pas (le stylet déplace alors la vue).
+    if (mode != _InkMode.write &&
+        !BoardLod.inkVisible(BoardLod.stepped(_scale))) {
+      final messenger = ScaffoldMessenger.of(context);
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Rapprochez-vous pour effacer ou entourer l\'écriture.',
+          ),
+        ),
+      );
+      return;
+    }
     setState(() {
       _ink = _InkGesture(
         pointer: event.pointer,
@@ -1158,19 +1179,30 @@ class _BoardPageState extends State<BoardPage>
     ..scaleByDouble(scale, scale, scale, 1);
 
   /// Anime la vue jusqu'à [target].
-  Future<void> _animateTo(Matrix4 target) async {
-    _moveTween = Matrix4Tween(begin: _controller.value.clone(), end: target);
-    void tick() {
-      final tween = _moveTween;
-      if (tween == null) return;
-      _setView(tween.transform(Curves.easeInOut.transform(_move.value)));
+  /// Anime la vue jusqu'à [target] ; faux si l'animation a été
+  /// interrompue (un doigt posé, une autre animation).
+  Future<bool> _animateTo(Matrix4 target) async {
+    _move.stop();
+    final tween = _moveTween = Matrix4Tween(
+      begin: _controller.value.clone(),
+      end: target,
+    );
+    try {
+      await _move.forward(from: 0).orCancel;
+    } on TickerCanceled {
+      return false;
+    } finally {
+      // Une animation suivante a pu prendre la place.
+      if (identical(_moveTween, tween)) _moveTween = null;
     }
+    _scheduleSaveView();
+    return true;
+  }
 
-    _move
-      ..removeListener(tick)
-      ..addListener(tick);
-    await _move.forward(from: 0);
-    _move.removeListener(tick);
+  void _onMoveTick() {
+    final tween = _moveTween;
+    if (tween == null) return;
+    _setView(tween.transform(Curves.easeInOut.transform(_move.value)));
   }
 
   /// « Rechercher » : cartes (et régions sur le tableau principal) par
@@ -1209,8 +1241,8 @@ class _BoardPageState extends State<BoardPage>
               )
               .clamp(BoardPage.minScale, 1.0)
         : 1.0;
-    await _animateTo(_centered(target.center, scale));
-    if (!mounted) return;
+    final arrived = await _animateTo(_centered(target.center, scale));
+    if (!arrived || !mounted) return;
     setState(() {
       _flashItem = hit.isRegion ? null : hit.id;
       _flashRegion = hit.isRegion ? hit.id : null;
@@ -1285,6 +1317,8 @@ class _BoardPageState extends State<BoardPage>
   }
 
   void _onPointerDown(PointerDownEvent event) {
+    // Un doigt posé arrête l'animation de la vue (il prend la main).
+    if (_move.isAnimating) _move.stop();
     _pointers.add(event.pointer);
     if (_pointers.length == 1) _suppressTap = false;
     if (_isTouch(event)) {
@@ -2052,7 +2086,11 @@ class _BoardPageState extends State<BoardPage>
                     scene: scene,
                     controller: _controller,
                     viewport: viewport,
-                    onJump: (p) => _setView(_centered(p, _scale)),
+                    onJump: (p) {
+                      _move.stop();
+                      _setView(_centered(p, _scale));
+                      _scheduleSaveView();
+                    },
                   ),
                 ),
               ),

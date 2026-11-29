@@ -26,6 +26,11 @@ abstract final class BoardLod {
 
   static bool inkVisible(double scale) => scale >= inkHiddenBelow;
 
+  /// Paliers de zoom du dessin (facteur 1,25) : le dessin ne se reconstruit
+  /// qu'en changeant de palier ; ses décisions portent sur le palier.
+  static double stepped(double scale) =>
+      math.pow(1.25, (math.log(scale) / math.log(1.25)).floor()).toDouble();
+
   /// Tolérance de simplification de l'écriture, en unités du tableau : un
   /// demi-pixel à l'écran au palier [scale] ; 0 (aucune) de près.
   static double inkTolerance(double scale) =>

@@ -532,7 +532,10 @@ class _BoardCanvasState extends State<BoardCanvas> {
           return BoardRect(r.left, r.top, r.width, r.height);
         }(),
     };
-    final arrows = far
+    // Un tableau sans régions (leçon) n'a rien à regrouper : ses flèches
+    // restent une à une, même de loin.
+    final aggregate = far && scene.regions.isNotEmpty;
+    final arrows = aggregate
         ? const <BoardArrow>[]
         : boardArrows(
             widget.links,
@@ -720,7 +723,7 @@ class _BoardCanvasState extends State<BoardCanvas> {
               ),
             ),
           // De loin : les liens regroupés par paire de régions, comptés.
-          if (far && widget.links.isNotEmpty)
+          if (aggregate && widget.links.isNotEmpty)
             Positioned.fill(
               key: const ValueKey('aggregated arrows'),
               child: IgnorePointer(

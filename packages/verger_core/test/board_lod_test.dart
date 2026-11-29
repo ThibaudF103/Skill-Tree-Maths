@@ -14,6 +14,9 @@ void main() {
       expect(BoardLod.inkVisible(0.1), isTrue);
       expect(BoardLod.inkTolerance(1), 0);
       expect(BoardLod.inkTolerance(0.1), closeTo(5, 1e-9));
+      expect(BoardLod.stepped(1), closeTo(1, 1e-9));
+      expect(BoardLod.stepped(1.3), closeTo(1.25, 1e-9));
+      expect(BoardLod.stepped(0.081), lessThan(0.081));
     });
 
     test('simplifier un trait : moins de points, extrémités gardées', () {
