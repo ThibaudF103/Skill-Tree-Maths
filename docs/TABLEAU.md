@@ -81,7 +81,7 @@ connaissances), les nouveaux venus sont placés.
 | 2 | Déplacer / redimensionner les régions, glisser les cartes (met l'arbre à jour) ✅ |
 | 3 | Créer des cartes au stylet sur le tableau, et depuis les notes ✅ |
 | 4 | Liens, cartes « modèle », mise en évidence ✅ |
-| 5 | Cartes-références, tableaux de leçon |
+| 5 | Cartes-références, tableaux de leçon ✅ |
 | 6 | Performances, zoom sémantique avancé |
 
 ## Étape 1 (faite)
@@ -257,3 +257,47 @@ deux à jour ensemble.
 - Limites : flèches non agrégées de loin (cachées) ; une flèche n'évite
   pas les cartes qu'elle traverse ; la poignée de liaison n'existe qu'en
   mode « Édition », de près.
+
+## Étape 5 (faite) : cartes-références et tableaux de leçon
+
+- **Une seule place officielle** : la région de son nœud, sur le tableau
+  principal. Une carte peut en plus figurer, sans copie, sur des tableaux
+  de leçon (« LP 12 : Ondes acoustiques », « Montage 5 : Interférences »)
+  qui ne contiennent que des références. Pas de références fantômes sur le
+  tableau principal (inutile pour l'instant).
+- **Modèle** (schéma v14) : table `lessons` (titre, description
+  facultative, ordre) ; table `lesson_refs` (leçon, carte, position propre
+  au tableau de la leçon, annotation facultative ; une carte au plus une
+  fois par leçon) ; l'écriture libre d'une leçon est dans `board_strokes`
+  avec `lesson_id` (nul : tableau principal). Les liens restent ceux des
+  connaissances (étape 4) : tracés sur une leçon, ce sont des liens entre
+  connaissances, visibles partout. Supprimer une carte retire ses
+  références (rétablies par l'annulation) ; supprimer une leçon retire ses
+  références et son écriture, jamais les cartes (annulable).
+- **Archive** : les sauvegardes emportent leçons, références et écriture
+  des leçons (`lessons`, `boardInk[].lesson`), en version 8 seulement
+  quand il y a des leçons : une version plus ancienne refuse l'archive
+  plutôt que de les perdre. Les **paquets n'emportent pas de leçons**
+  (une leçon mêle souvent plusieurs arbres).
+- **Choix du tableau** : en haut, « Tableau principal » ou une leçon ;
+  « Nouvelle leçon… ». Menu d'une leçon : « Ajouter une carte… »
+  (recherche par titre, posée au centre de la vue), « Réviser cette
+  leçon » (file ciblée habituelle, limitée à ses cartes), « Renommer »,
+  « Supprimer la leçon » (avec « Annuler »).
+- **Ajouter des références** : sur le tableau principal, appui long sur
+  des cartes (elles se mettent en évidence), puis « Ajouter à une
+  leçon… » (choisir ou créer) ; sur la fiche, section « Leçons » (ajouter,
+  retirer avec « Annuler ») ; sur la leçon, « Ajouter une carte… ».
+- **Sur une leçon** : une référence se dessine comme la carte, avec un
+  repère (maillon) dans le coin ; la toucher ouvre la vraie fiche ; appui
+  long : « Ouvrir la fiche », « Voir sur le tableau principal » (centré
+  sur la carte), « Annotation… », « Retirer de la leçon » (la carte reste,
+  « Annuler »). En mode « Édition » : déplacer les références (aimantées
+  sur la grille de 8, « Annuler »), écrire, effacer au lasso, tracer des
+  liens ; pas de création de carte au lasso sur une leçon.
+- Correction au passage : les flux « instantané du tableau », « liens » et
+  « leçons d'une carte » ont chacun leur requête (drift partageait les flux
+  de même SQL, si bien qu'un flux pouvait ne pas suivre ses tables).
+- Limites : pas de chevauchement résolu entre références ; annotation
+  visible dans la barre de la référence seulement ; pas de références sur
+  le tableau principal.

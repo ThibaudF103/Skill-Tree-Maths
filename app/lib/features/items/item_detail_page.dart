@@ -7,6 +7,7 @@ import '../../ui/dialogs.dart';
 import '../../ui/item_glyph.dart';
 import '../../ui/labels.dart';
 import '../../ui/math_text.dart';
+import '../board/lesson_actions.dart';
 import '../notes/note_page.dart';
 import '../notes/note_split.dart';
 import '../trees/node_picker.dart';
@@ -241,6 +242,11 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
                       ? 'Modèle : ses cas, « voir aussi »'
                       : 'Modèles et « voir aussi »',
                   child: ModelLinksSection(item: item),
+                ),
+                const SizedBox(height: 28),
+                _Section(
+                  title: 'Leçons',
+                  child: LessonsSection(item: item),
                 ),
                 const SizedBox(height: 28),
                 _Section(

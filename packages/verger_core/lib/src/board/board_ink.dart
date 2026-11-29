@@ -11,22 +11,28 @@ final class BoardStroke {
     required this.origin,
     required this.stroke,
     required this.createdAt,
+    this.lessonId,
   });
 
   /// Trait donné en coordonnées du tableau, ramené à son coin.
   factory BoardStroke.fromAbsolute(
     String id,
     InkStroke absolute,
-    DateTime createdAt,
-  ) {
+    DateTime createdAt, {
+    String? lessonId,
+  }) {
     final b = absolute.bounds;
     return BoardStroke(
       id: id,
       origin: BoardPoint(b.left, b.top),
       stroke: absolute.translate(-b.left, -b.top),
       createdAt: createdAt,
+      lessonId: lessonId,
     );
   }
+
+  /// Tableau de leçon où le trait est écrit ; `null` : tableau principal.
+  final String? lessonId;
 
   final String id;
   final BoardPoint origin;

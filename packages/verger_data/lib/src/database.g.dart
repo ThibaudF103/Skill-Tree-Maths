@@ -5890,6 +5890,371 @@ class PrerequisitesCompanion extends UpdateCompanion<PrerequisiteRow> {
   }
 }
 
+class $LessonsTable extends Lessons with TableInfo<$LessonsTable, LessonRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $LessonsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _titleMeta = const VerificationMeta('title');
+  @override
+  late final GeneratedColumn<String> title = GeneratedColumn<String>(
+    'title',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _descriptionMeta = const VerificationMeta(
+    'description',
+  );
+  @override
+  late final GeneratedColumn<String> description = GeneratedColumn<String>(
+    'description',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _sortIndexMeta = const VerificationMeta(
+    'sortIndex',
+  );
+  @override
+  late final GeneratedColumn<int> sortIndex = GeneratedColumn<int>(
+    'sort_index',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    title,
+    description,
+    sortIndex,
+    createdAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'lessons';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<LessonRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('title')) {
+      context.handle(
+        _titleMeta,
+        title.isAcceptableOrUnknown(data['title']!, _titleMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_titleMeta);
+    }
+    if (data.containsKey('description')) {
+      context.handle(
+        _descriptionMeta,
+        description.isAcceptableOrUnknown(
+          data['description']!,
+          _descriptionMeta,
+        ),
+      );
+    }
+    if (data.containsKey('sort_index')) {
+      context.handle(
+        _sortIndexMeta,
+        sortIndex.isAcceptableOrUnknown(data['sort_index']!, _sortIndexMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_sortIndexMeta);
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  LessonRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return LessonRow(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      title: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}title'],
+      )!,
+      description: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}description'],
+      ),
+      sortIndex: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}sort_index'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+    );
+  }
+
+  @override
+  $LessonsTable createAlias(String alias) {
+    return $LessonsTable(attachedDatabase, alias);
+  }
+}
+
+class LessonRow extends DataClass implements Insertable<LessonRow> {
+  final String id;
+  final String title;
+  final String? description;
+  final int sortIndex;
+  final DateTime createdAt;
+  const LessonRow({
+    required this.id,
+    required this.title,
+    this.description,
+    required this.sortIndex,
+    required this.createdAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['title'] = Variable<String>(title);
+    if (!nullToAbsent || description != null) {
+      map['description'] = Variable<String>(description);
+    }
+    map['sort_index'] = Variable<int>(sortIndex);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    return map;
+  }
+
+  LessonsCompanion toCompanion(bool nullToAbsent) {
+    return LessonsCompanion(
+      id: Value(id),
+      title: Value(title),
+      description: description == null && nullToAbsent
+          ? const Value.absent()
+          : Value(description),
+      sortIndex: Value(sortIndex),
+      createdAt: Value(createdAt),
+    );
+  }
+
+  factory LessonRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return LessonRow(
+      id: serializer.fromJson<String>(json['id']),
+      title: serializer.fromJson<String>(json['title']),
+      description: serializer.fromJson<String?>(json['description']),
+      sortIndex: serializer.fromJson<int>(json['sortIndex']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'title': serializer.toJson<String>(title),
+      'description': serializer.toJson<String?>(description),
+      'sortIndex': serializer.toJson<int>(sortIndex),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+    };
+  }
+
+  LessonRow copyWith({
+    String? id,
+    String? title,
+    Value<String?> description = const Value.absent(),
+    int? sortIndex,
+    DateTime? createdAt,
+  }) => LessonRow(
+    id: id ?? this.id,
+    title: title ?? this.title,
+    description: description.present ? description.value : this.description,
+    sortIndex: sortIndex ?? this.sortIndex,
+    createdAt: createdAt ?? this.createdAt,
+  );
+  LessonRow copyWithCompanion(LessonsCompanion data) {
+    return LessonRow(
+      id: data.id.present ? data.id.value : this.id,
+      title: data.title.present ? data.title.value : this.title,
+      description: data.description.present
+          ? data.description.value
+          : this.description,
+      sortIndex: data.sortIndex.present ? data.sortIndex.value : this.sortIndex,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('LessonRow(')
+          ..write('id: $id, ')
+          ..write('title: $title, ')
+          ..write('description: $description, ')
+          ..write('sortIndex: $sortIndex, ')
+          ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, title, description, sortIndex, createdAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is LessonRow &&
+          other.id == this.id &&
+          other.title == this.title &&
+          other.description == this.description &&
+          other.sortIndex == this.sortIndex &&
+          other.createdAt == this.createdAt);
+}
+
+class LessonsCompanion extends UpdateCompanion<LessonRow> {
+  final Value<String> id;
+  final Value<String> title;
+  final Value<String?> description;
+  final Value<int> sortIndex;
+  final Value<DateTime> createdAt;
+  final Value<int> rowid;
+  const LessonsCompanion({
+    this.id = const Value.absent(),
+    this.title = const Value.absent(),
+    this.description = const Value.absent(),
+    this.sortIndex = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  LessonsCompanion.insert({
+    required String id,
+    required String title,
+    this.description = const Value.absent(),
+    required int sortIndex,
+    required DateTime createdAt,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       title = Value(title),
+       sortIndex = Value(sortIndex),
+       createdAt = Value(createdAt);
+  static Insertable<LessonRow> custom({
+    Expression<String>? id,
+    Expression<String>? title,
+    Expression<String>? description,
+    Expression<int>? sortIndex,
+    Expression<DateTime>? createdAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (title != null) 'title': title,
+      if (description != null) 'description': description,
+      if (sortIndex != null) 'sort_index': sortIndex,
+      if (createdAt != null) 'created_at': createdAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  LessonsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? title,
+    Value<String?>? description,
+    Value<int>? sortIndex,
+    Value<DateTime>? createdAt,
+    Value<int>? rowid,
+  }) {
+    return LessonsCompanion(
+      id: id ?? this.id,
+      title: title ?? this.title,
+      description: description ?? this.description,
+      sortIndex: sortIndex ?? this.sortIndex,
+      createdAt: createdAt ?? this.createdAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (title.present) {
+      map['title'] = Variable<String>(title.value);
+    }
+    if (description.present) {
+      map['description'] = Variable<String>(description.value);
+    }
+    if (sortIndex.present) {
+      map['sort_index'] = Variable<int>(sortIndex.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('LessonsCompanion(')
+          ..write('id: $id, ')
+          ..write('title: $title, ')
+          ..write('description: $description, ')
+          ..write('sortIndex: $sortIndex, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 class $BoardStrokesTable extends BoardStrokes
     with TableInfo<$BoardStrokesTable, BoardStrokeRow> {
   @override
@@ -5943,8 +6308,22 @@ class $BoardStrokesTable extends BoardStrokes
     type: DriftSqlType.dateTime,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _lessonIdMeta = const VerificationMeta(
+    'lessonId',
+  );
   @override
-  List<GeneratedColumn> get $columns => [id, x, y, ink, createdAt];
+  late final GeneratedColumn<String> lessonId = GeneratedColumn<String>(
+    'lesson_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES lessons (id) ON DELETE CASCADE',
+    ),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [id, x, y, ink, createdAt, lessonId];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -5988,6 +6367,12 @@ class $BoardStrokesTable extends BoardStrokes
     } else if (isInserting) {
       context.missing(_createdAtMeta);
     }
+    if (data.containsKey('lesson_id')) {
+      context.handle(
+        _lessonIdMeta,
+        lessonId.isAcceptableOrUnknown(data['lesson_id']!, _lessonIdMeta),
+      );
+    }
     return context;
   }
 
@@ -6017,6 +6402,10 @@ class $BoardStrokesTable extends BoardStrokes
         DriftSqlType.dateTime,
         data['${effectivePrefix}created_at'],
       )!,
+      lessonId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}lesson_id'],
+      ),
     );
   }
 
@@ -6032,12 +6421,16 @@ class BoardStrokeRow extends DataClass implements Insertable<BoardStrokeRow> {
   final double y;
   final String ink;
   final DateTime createdAt;
+
+  /// Tableau de leçon du trait (v14) ; nul : tableau principal.
+  final String? lessonId;
   const BoardStrokeRow({
     required this.id,
     required this.x,
     required this.y,
     required this.ink,
     required this.createdAt,
+    this.lessonId,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -6047,6 +6440,9 @@ class BoardStrokeRow extends DataClass implements Insertable<BoardStrokeRow> {
     map['y'] = Variable<double>(y);
     map['ink'] = Variable<String>(ink);
     map['created_at'] = Variable<DateTime>(createdAt);
+    if (!nullToAbsent || lessonId != null) {
+      map['lesson_id'] = Variable<String>(lessonId);
+    }
     return map;
   }
 
@@ -6057,6 +6453,9 @@ class BoardStrokeRow extends DataClass implements Insertable<BoardStrokeRow> {
       y: Value(y),
       ink: Value(ink),
       createdAt: Value(createdAt),
+      lessonId: lessonId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(lessonId),
     );
   }
 
@@ -6071,6 +6470,7 @@ class BoardStrokeRow extends DataClass implements Insertable<BoardStrokeRow> {
       y: serializer.fromJson<double>(json['y']),
       ink: serializer.fromJson<String>(json['ink']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      lessonId: serializer.fromJson<String?>(json['lessonId']),
     );
   }
   @override
@@ -6082,6 +6482,7 @@ class BoardStrokeRow extends DataClass implements Insertable<BoardStrokeRow> {
       'y': serializer.toJson<double>(y),
       'ink': serializer.toJson<String>(ink),
       'createdAt': serializer.toJson<DateTime>(createdAt),
+      'lessonId': serializer.toJson<String?>(lessonId),
     };
   }
 
@@ -6091,12 +6492,14 @@ class BoardStrokeRow extends DataClass implements Insertable<BoardStrokeRow> {
     double? y,
     String? ink,
     DateTime? createdAt,
+    Value<String?> lessonId = const Value.absent(),
   }) => BoardStrokeRow(
     id: id ?? this.id,
     x: x ?? this.x,
     y: y ?? this.y,
     ink: ink ?? this.ink,
     createdAt: createdAt ?? this.createdAt,
+    lessonId: lessonId.present ? lessonId.value : this.lessonId,
   );
   BoardStrokeRow copyWithCompanion(BoardStrokesCompanion data) {
     return BoardStrokeRow(
@@ -6105,6 +6508,7 @@ class BoardStrokeRow extends DataClass implements Insertable<BoardStrokeRow> {
       y: data.y.present ? data.y.value : this.y,
       ink: data.ink.present ? data.ink.value : this.ink,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      lessonId: data.lessonId.present ? data.lessonId.value : this.lessonId,
     );
   }
 
@@ -6115,13 +6519,14 @@ class BoardStrokeRow extends DataClass implements Insertable<BoardStrokeRow> {
           ..write('x: $x, ')
           ..write('y: $y, ')
           ..write('ink: $ink, ')
-          ..write('createdAt: $createdAt')
+          ..write('createdAt: $createdAt, ')
+          ..write('lessonId: $lessonId')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(id, x, y, ink, createdAt);
+  int get hashCode => Object.hash(id, x, y, ink, createdAt, lessonId);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -6130,7 +6535,8 @@ class BoardStrokeRow extends DataClass implements Insertable<BoardStrokeRow> {
           other.x == this.x &&
           other.y == this.y &&
           other.ink == this.ink &&
-          other.createdAt == this.createdAt);
+          other.createdAt == this.createdAt &&
+          other.lessonId == this.lessonId);
 }
 
 class BoardStrokesCompanion extends UpdateCompanion<BoardStrokeRow> {
@@ -6139,6 +6545,7 @@ class BoardStrokesCompanion extends UpdateCompanion<BoardStrokeRow> {
   final Value<double> y;
   final Value<String> ink;
   final Value<DateTime> createdAt;
+  final Value<String?> lessonId;
   final Value<int> rowid;
   const BoardStrokesCompanion({
     this.id = const Value.absent(),
@@ -6146,6 +6553,7 @@ class BoardStrokesCompanion extends UpdateCompanion<BoardStrokeRow> {
     this.y = const Value.absent(),
     this.ink = const Value.absent(),
     this.createdAt = const Value.absent(),
+    this.lessonId = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   BoardStrokesCompanion.insert({
@@ -6154,6 +6562,7 @@ class BoardStrokesCompanion extends UpdateCompanion<BoardStrokeRow> {
     required double y,
     required String ink,
     required DateTime createdAt,
+    this.lessonId = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        x = Value(x),
@@ -6166,6 +6575,7 @@ class BoardStrokesCompanion extends UpdateCompanion<BoardStrokeRow> {
     Expression<double>? y,
     Expression<String>? ink,
     Expression<DateTime>? createdAt,
+    Expression<String>? lessonId,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -6174,6 +6584,7 @@ class BoardStrokesCompanion extends UpdateCompanion<BoardStrokeRow> {
       if (y != null) 'y': y,
       if (ink != null) 'ink': ink,
       if (createdAt != null) 'created_at': createdAt,
+      if (lessonId != null) 'lesson_id': lessonId,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -6184,6 +6595,7 @@ class BoardStrokesCompanion extends UpdateCompanion<BoardStrokeRow> {
     Value<double>? y,
     Value<String>? ink,
     Value<DateTime>? createdAt,
+    Value<String?>? lessonId,
     Value<int>? rowid,
   }) {
     return BoardStrokesCompanion(
@@ -6192,6 +6604,7 @@ class BoardStrokesCompanion extends UpdateCompanion<BoardStrokeRow> {
       y: y ?? this.y,
       ink: ink ?? this.ink,
       createdAt: createdAt ?? this.createdAt,
+      lessonId: lessonId ?? this.lessonId,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -6214,6 +6627,9 @@ class BoardStrokesCompanion extends UpdateCompanion<BoardStrokeRow> {
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
     }
+    if (lessonId.present) {
+      map['lesson_id'] = Variable<String>(lessonId.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -6228,6 +6644,7 @@ class BoardStrokesCompanion extends UpdateCompanion<BoardStrokeRow> {
           ..write('y: $y, ')
           ..write('ink: $ink, ')
           ..write('createdAt: $createdAt, ')
+          ..write('lessonId: $lessonId, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -6512,6 +6929,358 @@ class ItemLinksCompanion extends UpdateCompanion<ItemLinkRow> {
   }
 }
 
+class $LessonRefsTable extends LessonRefs
+    with TableInfo<$LessonRefsTable, LessonRefRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $LessonRefsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _lessonIdMeta = const VerificationMeta(
+    'lessonId',
+  );
+  @override
+  late final GeneratedColumn<String> lessonId = GeneratedColumn<String>(
+    'lesson_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES lessons (id) ON DELETE CASCADE',
+    ),
+  );
+  static const VerificationMeta _itemIdMeta = const VerificationMeta('itemId');
+  @override
+  late final GeneratedColumn<String> itemId = GeneratedColumn<String>(
+    'item_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES items (id) ON DELETE CASCADE',
+    ),
+  );
+  static const VerificationMeta _xMeta = const VerificationMeta('x');
+  @override
+  late final GeneratedColumn<double> x = GeneratedColumn<double>(
+    'x',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _yMeta = const VerificationMeta('y');
+  @override
+  late final GeneratedColumn<double> y = GeneratedColumn<double>(
+    'y',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _noteMeta = const VerificationMeta('note');
+  @override
+  late final GeneratedColumn<String> note = GeneratedColumn<String>(
+    'note',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [lessonId, itemId, x, y, note];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'lesson_refs';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<LessonRefRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('lesson_id')) {
+      context.handle(
+        _lessonIdMeta,
+        lessonId.isAcceptableOrUnknown(data['lesson_id']!, _lessonIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_lessonIdMeta);
+    }
+    if (data.containsKey('item_id')) {
+      context.handle(
+        _itemIdMeta,
+        itemId.isAcceptableOrUnknown(data['item_id']!, _itemIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_itemIdMeta);
+    }
+    if (data.containsKey('x')) {
+      context.handle(_xMeta, x.isAcceptableOrUnknown(data['x']!, _xMeta));
+    } else if (isInserting) {
+      context.missing(_xMeta);
+    }
+    if (data.containsKey('y')) {
+      context.handle(_yMeta, y.isAcceptableOrUnknown(data['y']!, _yMeta));
+    } else if (isInserting) {
+      context.missing(_yMeta);
+    }
+    if (data.containsKey('note')) {
+      context.handle(
+        _noteMeta,
+        note.isAcceptableOrUnknown(data['note']!, _noteMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {lessonId, itemId};
+  @override
+  LessonRefRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return LessonRefRow(
+      lessonId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}lesson_id'],
+      )!,
+      itemId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}item_id'],
+      )!,
+      x: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}x'],
+      )!,
+      y: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}y'],
+      )!,
+      note: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}note'],
+      ),
+    );
+  }
+
+  @override
+  $LessonRefsTable createAlias(String alias) {
+    return $LessonRefsTable(attachedDatabase, alias);
+  }
+}
+
+class LessonRefRow extends DataClass implements Insertable<LessonRefRow> {
+  final String lessonId;
+  final String itemId;
+  final double x;
+  final double y;
+  final String? note;
+  const LessonRefRow({
+    required this.lessonId,
+    required this.itemId,
+    required this.x,
+    required this.y,
+    this.note,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['lesson_id'] = Variable<String>(lessonId);
+    map['item_id'] = Variable<String>(itemId);
+    map['x'] = Variable<double>(x);
+    map['y'] = Variable<double>(y);
+    if (!nullToAbsent || note != null) {
+      map['note'] = Variable<String>(note);
+    }
+    return map;
+  }
+
+  LessonRefsCompanion toCompanion(bool nullToAbsent) {
+    return LessonRefsCompanion(
+      lessonId: Value(lessonId),
+      itemId: Value(itemId),
+      x: Value(x),
+      y: Value(y),
+      note: note == null && nullToAbsent ? const Value.absent() : Value(note),
+    );
+  }
+
+  factory LessonRefRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return LessonRefRow(
+      lessonId: serializer.fromJson<String>(json['lessonId']),
+      itemId: serializer.fromJson<String>(json['itemId']),
+      x: serializer.fromJson<double>(json['x']),
+      y: serializer.fromJson<double>(json['y']),
+      note: serializer.fromJson<String?>(json['note']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'lessonId': serializer.toJson<String>(lessonId),
+      'itemId': serializer.toJson<String>(itemId),
+      'x': serializer.toJson<double>(x),
+      'y': serializer.toJson<double>(y),
+      'note': serializer.toJson<String?>(note),
+    };
+  }
+
+  LessonRefRow copyWith({
+    String? lessonId,
+    String? itemId,
+    double? x,
+    double? y,
+    Value<String?> note = const Value.absent(),
+  }) => LessonRefRow(
+    lessonId: lessonId ?? this.lessonId,
+    itemId: itemId ?? this.itemId,
+    x: x ?? this.x,
+    y: y ?? this.y,
+    note: note.present ? note.value : this.note,
+  );
+  LessonRefRow copyWithCompanion(LessonRefsCompanion data) {
+    return LessonRefRow(
+      lessonId: data.lessonId.present ? data.lessonId.value : this.lessonId,
+      itemId: data.itemId.present ? data.itemId.value : this.itemId,
+      x: data.x.present ? data.x.value : this.x,
+      y: data.y.present ? data.y.value : this.y,
+      note: data.note.present ? data.note.value : this.note,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('LessonRefRow(')
+          ..write('lessonId: $lessonId, ')
+          ..write('itemId: $itemId, ')
+          ..write('x: $x, ')
+          ..write('y: $y, ')
+          ..write('note: $note')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(lessonId, itemId, x, y, note);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is LessonRefRow &&
+          other.lessonId == this.lessonId &&
+          other.itemId == this.itemId &&
+          other.x == this.x &&
+          other.y == this.y &&
+          other.note == this.note);
+}
+
+class LessonRefsCompanion extends UpdateCompanion<LessonRefRow> {
+  final Value<String> lessonId;
+  final Value<String> itemId;
+  final Value<double> x;
+  final Value<double> y;
+  final Value<String?> note;
+  final Value<int> rowid;
+  const LessonRefsCompanion({
+    this.lessonId = const Value.absent(),
+    this.itemId = const Value.absent(),
+    this.x = const Value.absent(),
+    this.y = const Value.absent(),
+    this.note = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  LessonRefsCompanion.insert({
+    required String lessonId,
+    required String itemId,
+    required double x,
+    required double y,
+    this.note = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : lessonId = Value(lessonId),
+       itemId = Value(itemId),
+       x = Value(x),
+       y = Value(y);
+  static Insertable<LessonRefRow> custom({
+    Expression<String>? lessonId,
+    Expression<String>? itemId,
+    Expression<double>? x,
+    Expression<double>? y,
+    Expression<String>? note,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (lessonId != null) 'lesson_id': lessonId,
+      if (itemId != null) 'item_id': itemId,
+      if (x != null) 'x': x,
+      if (y != null) 'y': y,
+      if (note != null) 'note': note,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  LessonRefsCompanion copyWith({
+    Value<String>? lessonId,
+    Value<String>? itemId,
+    Value<double>? x,
+    Value<double>? y,
+    Value<String?>? note,
+    Value<int>? rowid,
+  }) {
+    return LessonRefsCompanion(
+      lessonId: lessonId ?? this.lessonId,
+      itemId: itemId ?? this.itemId,
+      x: x ?? this.x,
+      y: y ?? this.y,
+      note: note ?? this.note,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (lessonId.present) {
+      map['lesson_id'] = Variable<String>(lessonId.value);
+    }
+    if (itemId.present) {
+      map['item_id'] = Variable<String>(itemId.value);
+    }
+    if (x.present) {
+      map['x'] = Variable<double>(x.value);
+    }
+    if (y.present) {
+      map['y'] = Variable<double>(y.value);
+    }
+    if (note.present) {
+      map['note'] = Variable<String>(note.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('LessonRefsCompanion(')
+          ..write('lessonId: $lessonId, ')
+          ..write('itemId: $itemId, ')
+          ..write('x: $x, ')
+          ..write('y: $y, ')
+          ..write('note: $note, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$VergerDatabase extends GeneratedDatabase {
   _$VergerDatabase(QueryExecutor e) : super(e);
   $VergerDatabaseManager get managers => $VergerDatabaseManager(this);
@@ -6525,8 +7294,10 @@ abstract class _$VergerDatabase extends GeneratedDatabase {
   late final $NotesTable notes = $NotesTable(this);
   late final $ResourceLinksTable resourceLinks = $ResourceLinksTable(this);
   late final $PrerequisitesTable prerequisites = $PrerequisitesTable(this);
+  late final $LessonsTable lessons = $LessonsTable(this);
   late final $BoardStrokesTable boardStrokes = $BoardStrokesTable(this);
   late final $ItemLinksTable itemLinks = $ItemLinksTable(this);
+  late final $LessonRefsTable lessonRefs = $LessonRefsTable(this);
   late final Index nodesParent = Index(
     'nodes_parent',
     'CREATE INDEX nodes_parent ON nodes (parent_id)',
@@ -6571,6 +7342,10 @@ abstract class _$VergerDatabase extends GeneratedDatabase {
     'item_links_target',
     'CREATE INDEX item_links_target ON item_links (target_id)',
   );
+  late final Index lessonRefsItem = Index(
+    'lesson_refs_item',
+    'CREATE INDEX lesson_refs_item ON lesson_refs (item_id)',
+  );
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -6586,8 +7361,10 @@ abstract class _$VergerDatabase extends GeneratedDatabase {
     notes,
     resourceLinks,
     prerequisites,
+    lessons,
     boardStrokes,
     itemLinks,
+    lessonRefs,
     nodesParent,
     itemsNode,
     itemsDue,
@@ -6599,6 +7376,7 @@ abstract class _$VergerDatabase extends GeneratedDatabase {
     resourceLinksNode,
     prerequisitesRequires,
     itemLinksTarget,
+    lessonRefsItem,
   ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
@@ -6674,6 +7452,13 @@ abstract class _$VergerDatabase extends GeneratedDatabase {
     ),
     WritePropagation(
       on: TableUpdateQuery.onTableName(
+        'lessons',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('board_strokes', kind: UpdateKind.delete)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
         'items',
         limitUpdateKind: UpdateKind.delete,
       ),
@@ -6685,6 +7470,20 @@ abstract class _$VergerDatabase extends GeneratedDatabase {
         limitUpdateKind: UpdateKind.delete,
       ),
       result: [TableUpdate('item_links', kind: UpdateKind.delete)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'lessons',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('lesson_refs', kind: UpdateKind.delete)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'items',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('lesson_refs', kind: UpdateKind.delete)],
     ),
   ]);
   @override
@@ -7453,6 +8252,24 @@ final class $$ItemsTableReferences
       manager.$state.copyWith(prefetchedData: cache),
     );
   }
+
+  static MultiTypedResultKey<$LessonRefsTable, List<LessonRefRow>>
+  _lessonRefsRefsTable(_$VergerDatabase db) => MultiTypedResultKey.fromTable(
+    db.lessonRefs,
+    aliasName: 'items__id__lesson_refs__item_id',
+  );
+
+  $$LessonRefsTableProcessedTableManager get lessonRefsRefs {
+    final manager = $$LessonRefsTableTableManager(
+      $_db,
+      $_db.lessonRefs,
+    ).filter((f) => f.itemId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_lessonRefsRefsTable($_db));
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
 }
 
 class $$ItemsTableFilterComposer
@@ -7671,6 +8488,31 @@ class $$ItemsTableFilterComposer
           }) => $$NotesTableFilterComposer(
             $db: $db,
             $table: $db.notes,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<bool> lessonRefsRefs(
+    Expression<bool> Function($$LessonRefsTableFilterComposer f) f,
+  ) {
+    final $$LessonRefsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.lessonRefs,
+      getReferencedColumn: (t) => t.itemId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$LessonRefsTableFilterComposer(
+            $db: $db,
+            $table: $db.lessonRefs,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
@@ -8014,6 +8856,31 @@ class $$ItemsTableAnnotationComposer
     );
     return f(composer);
   }
+
+  Expression<T> lessonRefsRefs<T extends Object>(
+    Expression<T> Function($$LessonRefsTableAnnotationComposer a) f,
+  ) {
+    final $$LessonRefsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.lessonRefs,
+      getReferencedColumn: (t) => t.itemId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$LessonRefsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.lessonRefs,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
 }
 
 class $$ItemsTableTableManager
@@ -8034,6 +8901,7 @@ class $$ItemsTableTableManager
             bool reviewLogsRefs,
             bool anchorsRefs,
             bool notesRefs,
+            bool lessonRefsRefs,
           })
         > {
   $$ItemsTableTableManager(_$VergerDatabase db, $ItemsTable table)
@@ -8169,6 +9037,7 @@ class $$ItemsTableTableManager
                 reviewLogsRefs = false,
                 anchorsRefs = false,
                 notesRefs = false,
+                lessonRefsRefs = false,
               }) {
                 return PrefetchHooks(
                   db: db,
@@ -8176,6 +9045,7 @@ class $$ItemsTableTableManager
                     if (reviewLogsRefs) db.reviewLogs,
                     if (anchorsRefs) db.anchors,
                     if (notesRefs) db.notes,
+                    if (lessonRefsRefs) db.lessonRefs,
                   ],
                   addJoins:
                       <
@@ -8263,6 +9133,26 @@ class $$ItemsTableTableManager
                           referencedColumn: 'item_id',
                           typedResults: items,
                         ),
+                      if (lessonRefsRefs)
+                        await $_getPrefetchedDataByColumns<
+                          ItemRow,
+                          $ItemsTable,
+                          LessonRefRow,
+                          $LessonRefsTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$ItemsTableReferences
+                              ._lessonRefsRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$ItemsTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).lessonRefsRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'item_id',
+                          typedResults: items,
+                        ),
                     ];
                   },
                 );
@@ -8288,6 +9178,7 @@ typedef $$ItemsTableProcessedTableManager =
         bool reviewLogsRefs,
         bool anchorsRefs,
         bool notesRefs,
+        bool lessonRefsRefs,
       })
     >;
 typedef $$ReviewLogsTableCreateCompanionBuilder =
@@ -11739,6 +12630,402 @@ typedef $$PrerequisitesTableProcessedTableManager =
       PrerequisiteRow,
       PrefetchHooks Function({bool itemId, bool requiresId})
     >;
+typedef $$LessonsTableCreateCompanionBuilder =
+    LessonsCompanion Function({
+      required String id,
+      required String title,
+      Value<String?> description,
+      required int sortIndex,
+      required DateTime createdAt,
+      Value<int> rowid,
+    });
+typedef $$LessonsTableUpdateCompanionBuilder =
+    LessonsCompanion Function({
+      Value<String> id,
+      Value<String> title,
+      Value<String?> description,
+      Value<int> sortIndex,
+      Value<DateTime> createdAt,
+      Value<int> rowid,
+    });
+
+final class $$LessonsTableReferences
+    extends BaseReferences<_$VergerDatabase, $LessonsTable, LessonRow> {
+  $$LessonsTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static MultiTypedResultKey<$BoardStrokesTable, List<BoardStrokeRow>>
+  _boardStrokesRefsTable(_$VergerDatabase db) => MultiTypedResultKey.fromTable(
+    db.boardStrokes,
+    aliasName: 'lessons__id__board_strokes__lesson_id',
+  );
+
+  $$BoardStrokesTableProcessedTableManager get boardStrokesRefs {
+    final manager = $$BoardStrokesTableTableManager(
+      $_db,
+      $_db.boardStrokes,
+    ).filter((f) => f.lessonId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_boardStrokesRefsTable($_db));
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+
+  static MultiTypedResultKey<$LessonRefsTable, List<LessonRefRow>>
+  _lessonRefsRefsTable(_$VergerDatabase db) => MultiTypedResultKey.fromTable(
+    db.lessonRefs,
+    aliasName: 'lessons__id__lesson_refs__lesson_id',
+  );
+
+  $$LessonRefsTableProcessedTableManager get lessonRefsRefs {
+    final manager = $$LessonRefsTableTableManager(
+      $_db,
+      $_db.lessonRefs,
+    ).filter((f) => f.lessonId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_lessonRefsRefsTable($_db));
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+}
+
+class $$LessonsTableFilterComposer
+    extends Composer<_$VergerDatabase, $LessonsTable> {
+  $$LessonsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get description => $composableBuilder(
+    column: $table.description,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get sortIndex => $composableBuilder(
+    column: $table.sortIndex,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  Expression<bool> boardStrokesRefs(
+    Expression<bool> Function($$BoardStrokesTableFilterComposer f) f,
+  ) {
+    final $$BoardStrokesTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.boardStrokes,
+      getReferencedColumn: (t) => t.lessonId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$BoardStrokesTableFilterComposer(
+            $db: $db,
+            $table: $db.boardStrokes,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<bool> lessonRefsRefs(
+    Expression<bool> Function($$LessonRefsTableFilterComposer f) f,
+  ) {
+    final $$LessonRefsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.lessonRefs,
+      getReferencedColumn: (t) => t.lessonId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$LessonRefsTableFilterComposer(
+            $db: $db,
+            $table: $db.lessonRefs,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+}
+
+class $$LessonsTableOrderingComposer
+    extends Composer<_$VergerDatabase, $LessonsTable> {
+  $$LessonsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get description => $composableBuilder(
+    column: $table.description,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get sortIndex => $composableBuilder(
+    column: $table.sortIndex,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$LessonsTableAnnotationComposer
+    extends Composer<_$VergerDatabase, $LessonsTable> {
+  $$LessonsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get title =>
+      $composableBuilder(column: $table.title, builder: (column) => column);
+
+  GeneratedColumn<String> get description => $composableBuilder(
+    column: $table.description,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get sortIndex =>
+      $composableBuilder(column: $table.sortIndex, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  Expression<T> boardStrokesRefs<T extends Object>(
+    Expression<T> Function($$BoardStrokesTableAnnotationComposer a) f,
+  ) {
+    final $$BoardStrokesTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.boardStrokes,
+      getReferencedColumn: (t) => t.lessonId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$BoardStrokesTableAnnotationComposer(
+            $db: $db,
+            $table: $db.boardStrokes,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<T> lessonRefsRefs<T extends Object>(
+    Expression<T> Function($$LessonRefsTableAnnotationComposer a) f,
+  ) {
+    final $$LessonRefsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.lessonRefs,
+      getReferencedColumn: (t) => t.lessonId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$LessonRefsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.lessonRefs,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+}
+
+class $$LessonsTableTableManager
+    extends
+        RootTableManager<
+          _$VergerDatabase,
+          $LessonsTable,
+          LessonRow,
+          $$LessonsTableFilterComposer,
+          $$LessonsTableOrderingComposer,
+          $$LessonsTableAnnotationComposer,
+          $$LessonsTableCreateCompanionBuilder,
+          $$LessonsTableUpdateCompanionBuilder,
+          (LessonRow, $$LessonsTableReferences),
+          LessonRow,
+          PrefetchHooks Function({bool boardStrokesRefs, bool lessonRefsRefs})
+        > {
+  $$LessonsTableTableManager(_$VergerDatabase db, $LessonsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$LessonsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$LessonsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$LessonsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> title = const Value.absent(),
+                Value<String?> description = const Value.absent(),
+                Value<int> sortIndex = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => LessonsCompanion(
+                id: id,
+                title: title,
+                description: description,
+                sortIndex: sortIndex,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String title,
+                Value<String?> description = const Value.absent(),
+                required int sortIndex,
+                required DateTime createdAt,
+                Value<int> rowid = const Value.absent(),
+              }) => LessonsCompanion.insert(
+                id: id,
+                title: title,
+                description: description,
+                sortIndex: sortIndex,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$LessonsTable, LessonRow>(table),
+                  $$LessonsTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback:
+              ({boardStrokesRefs = false, lessonRefsRefs = false}) {
+                return PrefetchHooks(
+                  db: db,
+                  explicitlyWatchedTables: [
+                    if (boardStrokesRefs) db.boardStrokes,
+                    if (lessonRefsRefs) db.lessonRefs,
+                  ],
+                  addJoins: null,
+                  getPrefetchedDataCallback: (items) async {
+                    return [
+                      if (boardStrokesRefs)
+                        await $_getPrefetchedDataByColumns<
+                          LessonRow,
+                          $LessonsTable,
+                          BoardStrokeRow,
+                          $BoardStrokesTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$LessonsTableReferences
+                              ._boardStrokesRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$LessonsTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).boardStrokesRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'lesson_id',
+                          typedResults: items,
+                        ),
+                      if (lessonRefsRefs)
+                        await $_getPrefetchedDataByColumns<
+                          LessonRow,
+                          $LessonsTable,
+                          LessonRefRow,
+                          $LessonRefsTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$LessonsTableReferences
+                              ._lessonRefsRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$LessonsTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).lessonRefsRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'lesson_id',
+                          typedResults: items,
+                        ),
+                    ];
+                  },
+                );
+              },
+        ),
+      );
+}
+
+typedef $$LessonsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$VergerDatabase,
+      $LessonsTable,
+      LessonRow,
+      $$LessonsTableFilterComposer,
+      $$LessonsTableOrderingComposer,
+      $$LessonsTableAnnotationComposer,
+      $$LessonsTableCreateCompanionBuilder,
+      $$LessonsTableUpdateCompanionBuilder,
+      (LessonRow, $$LessonsTableReferences),
+      LessonRow,
+      PrefetchHooks Function({bool boardStrokesRefs, bool lessonRefsRefs})
+    >;
 typedef $$BoardStrokesTableCreateCompanionBuilder =
     BoardStrokesCompanion Function({
       required String id,
@@ -11746,6 +13033,7 @@ typedef $$BoardStrokesTableCreateCompanionBuilder =
       required double y,
       required String ink,
       required DateTime createdAt,
+      Value<String?> lessonId,
       Value<int> rowid,
     });
 typedef $$BoardStrokesTableUpdateCompanionBuilder =
@@ -11755,8 +13043,32 @@ typedef $$BoardStrokesTableUpdateCompanionBuilder =
       Value<double> y,
       Value<String> ink,
       Value<DateTime> createdAt,
+      Value<String?> lessonId,
       Value<int> rowid,
     });
+
+final class $$BoardStrokesTableReferences
+    extends
+        BaseReferences<_$VergerDatabase, $BoardStrokesTable, BoardStrokeRow> {
+  $$BoardStrokesTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static $LessonsTable _lessonIdTable(_$VergerDatabase db) =>
+      db.lessons.createAlias('board_strokes__lesson_id__lessons__id');
+
+  $$LessonsTableProcessedTableManager? get lessonId {
+    final $_column = $_itemColumn<String>('lesson_id');
+    if ($_column == null) return null;
+    final manager = $$LessonsTableTableManager(
+      $_db,
+      $_db.lessons,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_lessonIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
 
 class $$BoardStrokesTableFilterComposer
     extends Composer<_$VergerDatabase, $BoardStrokesTable> {
@@ -11791,6 +13103,29 @@ class $$BoardStrokesTableFilterComposer
     column: $table.createdAt,
     builder: (column) => ColumnFilters(column),
   );
+
+  $$LessonsTableFilterComposer get lessonId {
+    final $$LessonsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.lessonId,
+      referencedTable: $db.lessons,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$LessonsTableFilterComposer(
+            $db: $db,
+            $table: $db.lessons,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
 }
 
 class $$BoardStrokesTableOrderingComposer
@@ -11826,6 +13161,29 @@ class $$BoardStrokesTableOrderingComposer
     column: $table.createdAt,
     builder: (column) => ColumnOrderings(column),
   );
+
+  $$LessonsTableOrderingComposer get lessonId {
+    final $$LessonsTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.lessonId,
+      referencedTable: $db.lessons,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$LessonsTableOrderingComposer(
+            $db: $db,
+            $table: $db.lessons,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
 }
 
 class $$BoardStrokesTableAnnotationComposer
@@ -11851,6 +13209,29 @@ class $$BoardStrokesTableAnnotationComposer
 
   GeneratedColumn<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  $$LessonsTableAnnotationComposer get lessonId {
+    final $$LessonsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.lessonId,
+      referencedTable: $db.lessons,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$LessonsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.lessons,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
 }
 
 class $$BoardStrokesTableTableManager
@@ -11864,16 +13245,9 @@ class $$BoardStrokesTableTableManager
           $$BoardStrokesTableAnnotationComposer,
           $$BoardStrokesTableCreateCompanionBuilder,
           $$BoardStrokesTableUpdateCompanionBuilder,
-          (
-            BoardStrokeRow,
-            BaseReferences<
-              _$VergerDatabase,
-              $BoardStrokesTable,
-              BoardStrokeRow
-            >,
-          ),
+          (BoardStrokeRow, $$BoardStrokesTableReferences),
           BoardStrokeRow,
-          PrefetchHooks Function()
+          PrefetchHooks Function({bool lessonId})
         > {
   $$BoardStrokesTableTableManager(_$VergerDatabase db, $BoardStrokesTable table)
     : super(
@@ -11893,6 +13267,7 @@ class $$BoardStrokesTableTableManager
                 Value<double> y = const Value.absent(),
                 Value<String> ink = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
+                Value<String?> lessonId = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => BoardStrokesCompanion(
                 id: id,
@@ -11900,6 +13275,7 @@ class $$BoardStrokesTableTableManager
                 y: y,
                 ink: ink,
                 createdAt: createdAt,
+                lessonId: lessonId,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -11909,6 +13285,7 @@ class $$BoardStrokesTableTableManager
                 required double y,
                 required String ink,
                 required DateTime createdAt,
+                Value<String?> lessonId = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => BoardStrokesCompanion.insert(
                 id: id,
@@ -11916,21 +13293,58 @@ class $$BoardStrokesTableTableManager
                 y: y,
                 ink: ink,
                 createdAt: createdAt,
+                lessonId: lessonId,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
               .map(
                 (e) => (
                   e.readTable<$BoardStrokesTable, BoardStrokeRow>(table),
-                  BaseReferences<
-                    _$VergerDatabase,
-                    $BoardStrokesTable,
-                    BoardStrokeRow
-                  >(db, table, e),
+                  $$BoardStrokesTableReferences(db, table, e),
                 ),
               )
               .toList(),
-          prefetchHooksCallback: null,
+          prefetchHooksCallback: ({lessonId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (lessonId) {
+                      state =
+                          state.withJoin(
+                                currentTable: table,
+                                currentColumn: table.lessonId,
+                                referencedTable: $$BoardStrokesTableReferences
+                                    ._lessonIdTable(db),
+                                referencedColumn: $$BoardStrokesTableReferences
+                                    ._lessonIdTable(db)
+                                    .id,
+                              )
+                              as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
         ),
       );
 }
@@ -11945,12 +13359,9 @@ typedef $$BoardStrokesTableProcessedTableManager =
       $$BoardStrokesTableAnnotationComposer,
       $$BoardStrokesTableCreateCompanionBuilder,
       $$BoardStrokesTableUpdateCompanionBuilder,
-      (
-        BoardStrokeRow,
-        BaseReferences<_$VergerDatabase, $BoardStrokesTable, BoardStrokeRow>,
-      ),
+      (BoardStrokeRow, $$BoardStrokesTableReferences),
       BoardStrokeRow,
-      PrefetchHooks Function()
+      PrefetchHooks Function({bool lessonId})
     >;
 typedef $$ItemLinksTableCreateCompanionBuilder =
     ItemLinksCompanion Function({
@@ -12318,6 +13729,409 @@ typedef $$ItemLinksTableProcessedTableManager =
       ItemLinkRow,
       PrefetchHooks Function({bool itemId, bool targetId})
     >;
+typedef $$LessonRefsTableCreateCompanionBuilder =
+    LessonRefsCompanion Function({
+      required String lessonId,
+      required String itemId,
+      required double x,
+      required double y,
+      Value<String?> note,
+      Value<int> rowid,
+    });
+typedef $$LessonRefsTableUpdateCompanionBuilder =
+    LessonRefsCompanion Function({
+      Value<String> lessonId,
+      Value<String> itemId,
+      Value<double> x,
+      Value<double> y,
+      Value<String?> note,
+      Value<int> rowid,
+    });
+
+final class $$LessonRefsTableReferences
+    extends BaseReferences<_$VergerDatabase, $LessonRefsTable, LessonRefRow> {
+  $$LessonRefsTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static $LessonsTable _lessonIdTable(_$VergerDatabase db) =>
+      db.lessons.createAlias('lesson_refs__lesson_id__lessons__id');
+
+  $$LessonsTableProcessedTableManager get lessonId {
+    final $_column = $_itemColumn<String>('lesson_id')!;
+
+    final manager = $$LessonsTableTableManager(
+      $_db,
+      $_db.lessons,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_lessonIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+
+  static $ItemsTable _itemIdTable(_$VergerDatabase db) =>
+      db.items.createAlias('lesson_refs__item_id__items__id');
+
+  $$ItemsTableProcessedTableManager get itemId {
+    final $_column = $_itemColumn<String>('item_id')!;
+
+    final manager = $$ItemsTableTableManager(
+      $_db,
+      $_db.items,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_itemIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $$LessonRefsTableFilterComposer
+    extends Composer<_$VergerDatabase, $LessonRefsTable> {
+  $$LessonRefsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<double> get x => $composableBuilder(
+    column: $table.x,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get y => $composableBuilder(
+    column: $table.y,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get note => $composableBuilder(
+    column: $table.note,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $$LessonsTableFilterComposer get lessonId {
+    final $$LessonsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.lessonId,
+      referencedTable: $db.lessons,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$LessonsTableFilterComposer(
+            $db: $db,
+            $table: $db.lessons,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$ItemsTableFilterComposer get itemId {
+    final $$ItemsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.itemId,
+      referencedTable: $db.items,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ItemsTableFilterComposer(
+            $db: $db,
+            $table: $db.items,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$LessonRefsTableOrderingComposer
+    extends Composer<_$VergerDatabase, $LessonRefsTable> {
+  $$LessonRefsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<double> get x => $composableBuilder(
+    column: $table.x,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get y => $composableBuilder(
+    column: $table.y,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get note => $composableBuilder(
+    column: $table.note,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $$LessonsTableOrderingComposer get lessonId {
+    final $$LessonsTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.lessonId,
+      referencedTable: $db.lessons,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$LessonsTableOrderingComposer(
+            $db: $db,
+            $table: $db.lessons,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$ItemsTableOrderingComposer get itemId {
+    final $$ItemsTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.itemId,
+      referencedTable: $db.items,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ItemsTableOrderingComposer(
+            $db: $db,
+            $table: $db.items,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$LessonRefsTableAnnotationComposer
+    extends Composer<_$VergerDatabase, $LessonRefsTable> {
+  $$LessonRefsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<double> get x =>
+      $composableBuilder(column: $table.x, builder: (column) => column);
+
+  GeneratedColumn<double> get y =>
+      $composableBuilder(column: $table.y, builder: (column) => column);
+
+  GeneratedColumn<String> get note =>
+      $composableBuilder(column: $table.note, builder: (column) => column);
+
+  $$LessonsTableAnnotationComposer get lessonId {
+    final $$LessonsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.lessonId,
+      referencedTable: $db.lessons,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$LessonsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.lessons,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$ItemsTableAnnotationComposer get itemId {
+    final $$ItemsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.itemId,
+      referencedTable: $db.items,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ItemsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.items,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$LessonRefsTableTableManager
+    extends
+        RootTableManager<
+          _$VergerDatabase,
+          $LessonRefsTable,
+          LessonRefRow,
+          $$LessonRefsTableFilterComposer,
+          $$LessonRefsTableOrderingComposer,
+          $$LessonRefsTableAnnotationComposer,
+          $$LessonRefsTableCreateCompanionBuilder,
+          $$LessonRefsTableUpdateCompanionBuilder,
+          (LessonRefRow, $$LessonRefsTableReferences),
+          LessonRefRow,
+          PrefetchHooks Function({bool lessonId, bool itemId})
+        > {
+  $$LessonRefsTableTableManager(_$VergerDatabase db, $LessonRefsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$LessonRefsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$LessonRefsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$LessonRefsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> lessonId = const Value.absent(),
+                Value<String> itemId = const Value.absent(),
+                Value<double> x = const Value.absent(),
+                Value<double> y = const Value.absent(),
+                Value<String?> note = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => LessonRefsCompanion(
+                lessonId: lessonId,
+                itemId: itemId,
+                x: x,
+                y: y,
+                note: note,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String lessonId,
+                required String itemId,
+                required double x,
+                required double y,
+                Value<String?> note = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => LessonRefsCompanion.insert(
+                lessonId: lessonId,
+                itemId: itemId,
+                x: x,
+                y: y,
+                note: note,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$LessonRefsTable, LessonRefRow>(table),
+                  $$LessonRefsTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({lessonId = false, itemId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (lessonId) {
+                      state =
+                          state.withJoin(
+                                currentTable: table,
+                                currentColumn: table.lessonId,
+                                referencedTable: $$LessonRefsTableReferences
+                                    ._lessonIdTable(db),
+                                referencedColumn: $$LessonRefsTableReferences
+                                    ._lessonIdTable(db)
+                                    .id,
+                              )
+                              as T;
+                    }
+                    if (itemId) {
+                      state =
+                          state.withJoin(
+                                currentTable: table,
+                                currentColumn: table.itemId,
+                                referencedTable: $$LessonRefsTableReferences
+                                    ._itemIdTable(db),
+                                referencedColumn: $$LessonRefsTableReferences
+                                    ._itemIdTable(db)
+                                    .id,
+                              )
+                              as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$LessonRefsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$VergerDatabase,
+      $LessonRefsTable,
+      LessonRefRow,
+      $$LessonRefsTableFilterComposer,
+      $$LessonRefsTableOrderingComposer,
+      $$LessonRefsTableAnnotationComposer,
+      $$LessonRefsTableCreateCompanionBuilder,
+      $$LessonRefsTableUpdateCompanionBuilder,
+      (LessonRefRow, $$LessonRefsTableReferences),
+      LessonRefRow,
+      PrefetchHooks Function({bool lessonId, bool itemId})
+    >;
 
 class $VergerDatabaseManager {
   final _$VergerDatabase _db;
@@ -12342,8 +14156,12 @@ class $VergerDatabaseManager {
       $$ResourceLinksTableTableManager(_db, _db.resourceLinks);
   $$PrerequisitesTableTableManager get prerequisites =>
       $$PrerequisitesTableTableManager(_db, _db.prerequisites);
+  $$LessonsTableTableManager get lessons =>
+      $$LessonsTableTableManager(_db, _db.lessons);
   $$BoardStrokesTableTableManager get boardStrokes =>
       $$BoardStrokesTableTableManager(_db, _db.boardStrokes);
   $$ItemLinksTableTableManager get itemLinks =>
       $$ItemLinksTableTableManager(_db, _db.itemLinks);
+  $$LessonRefsTableTableManager get lessonRefs =>
+      $$LessonRefsTableTableManager(_db, _db.lessonRefs);
 }
