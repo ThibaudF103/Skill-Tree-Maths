@@ -126,6 +126,24 @@ class _BoardPageState extends State<BoardPage> {
   /// Traits gommés, cachés en attendant leur retrait de la base.
   final _erased = <String>{};
 
+  // --- Liens et modèles ------------------------------------------------------
+
+  StreamSubscription<List<ItemLink>>? _linksSub;
+  List<ItemLink> _links = const [];
+
+  /// Types de liens montrés (barre en haut à gauche).
+  var _visibleTypes = {...ItemLinkType.values};
+
+  /// Carte modèle sélectionnée : ses cas sont mis en évidence et listés.
+  String? _model;
+
+  /// Flèche sélectionnée (supprimable).
+  ItemLink? _selectedLink;
+
+  /// Lien en cours de tracé depuis la poignée d'une carte.
+  _LinkGesture? _linking;
+  final _linkDraft = ValueNotifier<({String fromId, Offset to})?>(null);
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -151,6 +169,15 @@ class _BoardPageState extends State<BoardPage> {
       }
       _selected = _selected.intersection(ids);
       _rebuild();
+    });
+    _linksSub = store.watchLinks().listen((links) {
+      if (!mounted) return;
+      setState(() {
+        _links = links;
+        if (_selectedLink != null && !links.contains(_selectedLink)) {
+          _selectedLink = null;
+        }
+      });
     });
     _notesSub = store.watchNotes().listen((notes) {
       // La partie écrite : la plus ancienne note-verso avec de l'écriture.
@@ -181,6 +208,8 @@ class _BoardPageState extends State<BoardPage> {
     _sub?.cancel();
     _strokesSub?.cancel();
     _notesSub?.cancel();
+    _linksSub?.cancel();
+    _linkDraft.dispose();
     boardFocus.removeListener(_focusRequested);
     _liveStroke.dispose();
     _lasso.dispose();
@@ -368,6 +397,318 @@ class _BoardPageState extends State<BoardPage> {
       _tool = tool;
       _selected = const {};
     });
+  }
+
+  // --- Liens -------------------------------------------------------------------
+
+  /// Le modèle sélectionné et ses cas.
+  Set<String>? get _highlighted {
+    final model = _model;
+    if (model == null) return null;
+    return {
+      model,
+      for (final l in _links)
+        if (l.type == ItemLinkType.caseOf && l.toId == model) l.fromId,
+    };
+  }
+
+  static String linkLabel(ItemLinkType type) => switch (type) {
+    ItemLinkType.prerequisite => 'Prérequis',
+    ItemLinkType.caseOf => 'Cas de',
+    ItemLinkType.seeAlso => 'Voir aussi',
+  };
+
+  /// Montrer ou cacher chaque type de flèche.
+  Widget _linkTypeBar() => Material(
+    elevation: 2,
+    borderRadius: BorderRadius.circular(20),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+      child: Wrap(
+        spacing: 4,
+        children: [
+          for (final type in ItemLinkType.values)
+            FilterChip(
+              label: Text(linkLabel(type)),
+              avatar: CustomPaint(
+                size: const Size(22, 12),
+                painter: _LegendPainter(type),
+              ),
+              showCheckmark: false,
+              selected: _visibleTypes.contains(type),
+              onSelected: (on) => setState(() {
+                _visibleTypes = on
+                    ? {..._visibleTypes, type}
+                    : (_visibleTypes.toSet()..remove(type));
+                if (!on && _selectedLink?.type == type) _selectedLink = null;
+              }),
+            ),
+        ],
+      ),
+    ),
+  );
+
+  /// Panneau du modèle sélectionné : ses cas, groupés par région ; un
+  /// toucher centre le tableau sur la carte.
+  Widget _modelPanel(BoardScene scene) {
+    final model = _model!;
+    final byId = {for (final i in _items ?? const <KnowledgeItem>[]) i.id: i};
+    final nodeTitle = {
+      for (final n in _nodes ?? const <KnowledgeNode>[]) n.id: n.title,
+    };
+    final cases = [
+      for (final l in _links)
+        if (l.type == ItemLinkType.caseOf && l.toId == model) ?byId[l.fromId],
+    ];
+    final groups = <String, List<KnowledgeItem>>{};
+    for (final c in cases) {
+      (groups[c.nodeId] ??= []).add(c);
+    }
+    final theme = Theme.of(context);
+    final title = byId[model]?.title ?? '';
+    return Positioned(
+      right: 16,
+      top: 120,
+      bottom: 96,
+      width: 320,
+      child: SafeArea(
+        child: Card(
+          key: const ValueKey('model panel'),
+          elevation: 4,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ListTile(
+                title: Text('Modèle : $title'),
+                subtitle: Text(
+                  cases.isEmpty
+                      ? 'Aucun cas relié'
+                      : '${cases.length} cas sur le tableau',
+                ),
+                trailing: IconButton(
+                  tooltip: 'Fermer',
+                  icon: const Icon(Icons.close),
+                  onPressed: () => setState(() => _model = null),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: OutlinedButton.icon(
+                  onPressed: () {
+                    setState(() => _model = null);
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => ItemDetailPage(itemId: model),
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.open_in_new),
+                  label: const Text('Ouvrir la fiche'),
+                ),
+              ),
+              const Divider(),
+              Expanded(
+                child: ListView(
+                  children: [
+                    for (final MapEntry(key: node, value: items)
+                        in groups.entries) ...[
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                        child: Text(
+                          nodeTitle[node] ?? '',
+                          style: theme.textTheme.labelLarge,
+                        ),
+                      ),
+                      for (final c in items)
+                        ListTile(
+                          dense: true,
+                          title: Text(c.title),
+                          onTap: () => boardFocus.value = c.id,
+                        ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Flèche sélectionnée : ses deux bouts, « Supprimer ».
+  Widget _linkBar(ItemLink link) {
+    final byId = {for (final i in _items ?? const <KnowledgeItem>[]) i.id: i};
+    final from = byId[link.fromId]?.title ?? '?';
+    final to = byId[link.toId]?.title ?? '?';
+    final verb = switch (link.type) {
+      ItemLinkType.prerequisite => 's\'appuie sur',
+      ItemLinkType.caseOf => 'est un cas de',
+      ItemLinkType.seeAlso => 'voir aussi',
+    };
+    // Au-dessus du bouton « Recentrer ».
+    return Positioned(
+      left: 0,
+      right: 0,
+      bottom: 88,
+      child: SafeArea(
+        child: Center(
+          child: Material(
+            key: const ValueKey('link bar'),
+            elevation: 4,
+            borderRadius: BorderRadius.circular(28),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 8, 8),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(child: Text('« $from » $verb « $to »')),
+                  const SizedBox(width: 12),
+                  FilledButton.tonalIcon(
+                    onPressed: () => _deleteLink(link),
+                    icon: const Icon(Icons.delete_outline),
+                    label: const Text('Supprimer'),
+                  ),
+                  IconButton(
+                    tooltip: 'Désélectionner',
+                    icon: const Icon(Icons.close),
+                    onPressed: () => setState(() => _selectedLink = null),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _deleteLink(ItemLink link) async {
+    final store = AppScope.of(context).store;
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _selectedLink = null);
+    final deletion = await store.removeLink(link);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        content: const Text('Lien supprimé'),
+        action: SnackBarAction(
+          label: 'Annuler',
+          onPressed: () =>
+              _undo(store, messenger, () => store.undoDeletion(deletion)),
+        ),
+      ),
+    );
+  }
+
+  /// Appui sur la poignée de liaison d'une carte : le glissé trace un lien.
+  void _onConnectorDown(PointerDownEvent event, String itemId) {
+    if (!_editing || _linking != null || _gesture != null) return;
+    if (_isTouch(event)
+        ? _touches.isNotEmpty || _pens.isNotEmpty
+        : _pens.isNotEmpty) {
+      return;
+    }
+    setState(() {
+      _linking = _LinkGesture(
+        pointer: event.pointer,
+        fromId: itemId,
+        matrix: _controller.value.clone(),
+      );
+    });
+  }
+
+  void _moveLink(PointerMoveEvent event) {
+    final g = _linking!;
+    if (_controller.value != g.matrix) _setView(g.matrix.clone());
+    final at = _boardPoint(event.position);
+    final scene = _scene;
+    if (at == null || scene == null) return;
+    _suppressTap = true;
+    _linkDraft.value = (
+      fromId: g.fromId,
+      to: Offset(at.x - scene.origin.dx, at.y - scene.origin.dy),
+    );
+  }
+
+  void _cancelLink() {
+    _linkDraft.value = null;
+    if (_linking != null) setState(() => _linking = null);
+  }
+
+  /// Fin du tracé : sur une autre carte, on choisit le type du lien.
+  Future<void> _endLink(PointerUpEvent event) async {
+    final g = _linking!;
+    final at = _boardPoint(event.position);
+    final scene = _scene;
+    _cancelLink();
+    if (at == null || scene == null) return;
+    final local = Offset(at.x - scene.origin.dx, at.y - scene.origin.dy);
+    final target = scene.cards
+        .where((c) => c.item.id != g.fromId && c.rect.contains(local))
+        .firstOrNull;
+    final source = scene.cards.where((c) => c.item.id == g.fromId).firstOrNull;
+    if (target == null || source == null) return;
+    final type = await showDialog<ItemLinkType>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: Text('« ${source.item.title} » → « ${target.item.title} »'),
+        children: [
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(context, ItemLinkType.prerequisite),
+            child: const ListTile(
+              leading: Icon(Icons.arrow_right_alt),
+              title: Text('Prérequis'),
+              subtitle: Text('s\'appuie sur'),
+            ),
+          ),
+          SimpleDialogOption(
+            onPressed: target.item.isModel
+                ? () => Navigator.pop(context, ItemLinkType.caseOf)
+                : null,
+            child: ListTile(
+              enabled: target.item.isModel,
+              leading: const Icon(Icons.hub_outlined),
+              title: const Text('Cas de'),
+              subtitle: Text(
+                target.item.isModel
+                    ? 'un cas de ce modèle'
+                    : 'la cible n\'est pas une carte modèle',
+              ),
+            ),
+          ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(context, ItemLinkType.seeAlso),
+            child: const ListTile(
+              leading: Icon(Icons.more_horiz),
+              title: Text('Voir aussi'),
+              subtitle: Text('lien libre'),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (type == null || !mounted) return;
+    final store = AppScope.of(context).store;
+    final messenger = ScaffoldMessenger.of(context);
+    final link = (fromId: g.fromId, toId: target.item.id, type: type);
+    try {
+      await store.addLink(link);
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('Lien « ${linkLabel(type)} » ajouté'),
+          action: SnackBarAction(
+            label: 'Annuler',
+            onPressed: () => _undo(store, messenger, () async {
+              await store.removeLink(link);
+            }),
+          ),
+        ),
+      );
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(_errorMessage(e))));
+    }
   }
 
   // --- Écriture, gomme, lasso ------------------------------------------------
@@ -703,8 +1044,12 @@ class _BoardPageState extends State<BoardPage> {
       _touches.add(event.pointer);
       // Paume posée pendant l'écriture : ignorée.
       if (_pens.isNotEmpty) return;
-      // Deuxième doigt : pincer et déplacer la vue l'emportent.
-      if (_touches.length > 1) _cancelGesture();
+      // Deuxième doigt : pincer et déplacer la vue l'emportent (sur un
+      // déplacement comme sur un lien en cours de tracé).
+      if (_touches.length > 1) {
+        _cancelGesture();
+        _cancelLink();
+      }
       return;
     }
     _pens.add(event.pointer);
@@ -720,6 +1065,10 @@ class _BoardPageState extends State<BoardPage> {
   }
 
   void _onPointerMove(PointerMoveEvent event) {
+    if (_linking?.pointer == event.pointer) {
+      _moveLink(event);
+      return;
+    }
     if (_ink?.pointer == event.pointer) {
       _moveInk(event);
       return;
@@ -742,6 +1091,10 @@ class _BoardPageState extends State<BoardPage> {
 
   void _onPointerUp(PointerUpEvent event) {
     _releasePointer(event);
+    if (_linking?.pointer == event.pointer) {
+      _endLink(event);
+      return;
+    }
     if (_ink?.pointer == event.pointer) {
       _endInk();
       return;
@@ -758,6 +1111,7 @@ class _BoardPageState extends State<BoardPage> {
 
   void _onPointerCancel(PointerCancelEvent event) {
     _releasePointer(event);
+    if (_linking?.pointer == event.pointer) _cancelLink();
     if (_ink?.pointer == event.pointer) _cancelInk();
     if (_gesture?.pointer == event.pointer) _cancelGesture();
   }
@@ -863,7 +1217,8 @@ class _BoardPageState extends State<BoardPage> {
           content: Text(message),
           action: SnackBarAction(
             label: 'Annuler',
-            onPressed: () => _undo(store, messenger, undo),
+            onPressed: () =>
+                _undo(store, messenger, () => store.undoBoardEdit(undo)),
           ),
         ),
       );
@@ -882,10 +1237,10 @@ class _BoardPageState extends State<BoardPage> {
   static Future<void> _undo(
     VergerStore store,
     ScaffoldMessengerState messenger,
-    BoardUndo undo,
+    Future<void> Function() undo,
   ) async {
     try {
-      await store.undoBoardEdit(undo);
+      await undo();
     } catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(_errorMessage(e))));
     }
@@ -918,6 +1273,15 @@ class _BoardPageState extends State<BoardPage> {
 
   void _openItem(KnowledgeItem item) {
     if (_suppressTap) return;
+    // Une carte modèle : d'abord la sélectionner (ses cas en évidence) ;
+    // la fiche s'ouvre depuis le panneau.
+    if (item.isModel && _model != item.id) {
+      setState(() {
+        _model = item.id;
+        _selectedLink = null;
+      });
+      return;
+    }
     Navigator.of(context).push(
       MaterialPageRoute<void>(builder: (_) => ItemDetailPage(itemId: item.id)),
     );
@@ -977,7 +1341,8 @@ class _BoardPageState extends State<BoardPage> {
                     minScale: BoardPage.minScale,
                     maxScale: BoardPage.maxScale,
                     boundaryMargin: const EdgeInsets.all(double.infinity),
-                    panEnabled: _gesture == null && _ink == null,
+                    panEnabled:
+                        _gesture == null && _ink == null && _linking == null,
                     child: BoardCanvas(
                       key: _canvasKey,
                       scene: scene,
@@ -992,6 +1357,15 @@ class _BoardPageState extends State<BoardPage> {
                       lasso: _lasso,
                       selectedStrokes: _selected,
                       hiddenStrokes: _erased,
+                      links: _links,
+                      visibleLinkTypes: _visibleTypes,
+                      selectedLink: _selectedLink,
+                      highlighted: _highlighted,
+                      linkDraft: _linkDraft,
+                      onConnectorDown: _onConnectorDown,
+                      onArrowTap: (link) => setState(() {
+                        _selectedLink = link;
+                      }),
                     ),
                   ),
                 ),
@@ -1048,6 +1422,13 @@ class _BoardPageState extends State<BoardPage> {
                 ),
               ),
             ),
+            Positioned(
+              left: 16,
+              top: 16,
+              child: SafeArea(child: _linkTypeBar()),
+            ),
+            if (_model != null) _modelPanel(scene),
+            if (_selectedLink case final link?) _linkBar(link),
             if (_selected.isNotEmpty)
               Positioned(
                 left: 0,
@@ -1166,4 +1547,59 @@ class _InkGesture {
 
   /// Dernier état affiché du trait en cours.
   InkStroke? live;
+}
+
+/// Lien en cours de tracé depuis la poignée d'une carte.
+class _LinkGesture {
+  _LinkGesture({
+    required this.pointer,
+    required this.fromId,
+    required this.matrix,
+  });
+
+  final int pointer;
+  final String fromId;
+
+  /// Vue au début du geste, maintenue pendant le geste.
+  final Matrix4 matrix;
+}
+
+/// Échantillon du style d'une flèche (barre des types de liens).
+class _LegendPainter extends CustomPainter {
+  _LegendPainter(this.type);
+
+  final ItemLinkType type;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final style = arrowStyle(type);
+    final paint = Paint()
+      ..color = const Color(0xFF555555)
+      ..strokeWidth = style.width;
+    final y = size.height / 2;
+    final dashes = style.dashes;
+    if (dashes == null) {
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), paint);
+    } else {
+      var x = 0.0;
+      var on = true;
+      var k = 0;
+      while (x < size.width) {
+        final len = dashes[k % dashes.length] / 2;
+        if (on) {
+          canvas.drawLine(
+            Offset(x, y),
+            Offset((x + len).clamp(0, size.width).toDouble(), y),
+            paint,
+          );
+        }
+        x += len;
+        on = !on;
+        k++;
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_LegendPainter old) => old.type != type;
 }

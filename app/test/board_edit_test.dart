@@ -79,7 +79,9 @@ void main() {
   testWidgets('édition désactivée par défaut : glisser une carte déplace la '
       'vue, rien ne change', (tester) async {
     final store = await openBoard(tester, edit: false);
-    final chip = tester.widget<FilterChip>(find.byType(FilterChip));
+    final chip = tester.widget<FilterChip>(
+      find.widgetWithText(FilterChip, 'Édition'),
+    );
     expect(chip.selected, isFalse);
     final before = await itemNamed(tester, store, 'Résonance');
     final card = tester.getCenter(find.text('Résonance'));
@@ -91,7 +93,12 @@ void main() {
 
     await tester.tap(find.text('Édition'));
     await settle(tester);
-    expect(tester.widget<FilterChip>(find.byType(FilterChip)).selected, isTrue);
+    expect(
+      tester
+          .widget<FilterChip>(find.widgetWithText(FilterChip, 'Édition'))
+          .selected,
+      isTrue,
+    );
     await unmountTestApp(tester);
   });
 

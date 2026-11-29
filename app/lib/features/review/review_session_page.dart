@@ -60,6 +60,9 @@ class _ReviewSessionPageState extends State<ReviewSessionPage> {
   List<Note> _notes = const [];
   var _index = 0;
   var _revealed = false;
+
+  /// Cas de la carte modèle en révision (vide pour une carte ordinaire).
+  List<KnowledgeItem> _cases = const [];
   var _busy = false;
 
   /// Exercice tiré pour la carte affichée (corrigé automatiquement).
@@ -141,6 +144,14 @@ class _ReviewSessionPageState extends State<ReviewSessionPage> {
             for (final n in await _store.notes(itemId: item.id))
               if (!n.isReviewAttempt) n,
           ];
+    // Carte modèle : ses cas, réponse à la question transversale.
+    final cases = item == null || !item.isModel
+        ? const <KnowledgeItem>[]
+        : [
+            for (final l in await _store.links())
+              if (l.type == ItemLinkType.caseOf && l.toId == item.id)
+                ?await _store.item(l.fromId),
+          ];
     if (!mounted) return;
     final exercise = _draw(i < _ids.length ? item : null);
     for (final c in _answers) {
@@ -162,6 +173,7 @@ class _ReviewSessionPageState extends State<ReviewSessionPage> {
       _history = history;
       _anchors = anchors;
       _notes = notes;
+      _cases = [...cases]..sort((a, b) => a.title.compareTo(b.title));
       _revealed = false;
       _busy = false;
     });
@@ -584,6 +596,15 @@ class _ReviewSessionPageState extends State<ReviewSessionPage> {
                         ),
                         const SizedBox(height: 24),
                       ],
+                      // Carte modèle : question transversale, dans la même
+                      // révision (réponse au verso : ses cas).
+                      if (item.isModel && _exercise == null) ...[
+                        Text(
+                          'Cite des systèmes décrits par ce modèle.',
+                          style: theme.textTheme.titleMedium,
+                        ),
+                        const SizedBox(height: 12),
+                      ],
                       if (!_revealed && _exercise == null)
                         Text(
                           item.kind.family == ItemFamily.exercise
@@ -602,6 +623,34 @@ class _ReviewSessionPageState extends State<ReviewSessionPage> {
                             key: ValueKey(anchor.id),
                             anchor: anchor,
                             maxHeight: 640,
+                          ),
+                          const SizedBox(height: 16),
+                        ],
+                        if (item.isModel) ...[
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(20),
+                            decoration: BoxDecoration(
+                              color: theme.colorScheme.secondaryContainer
+                                  .withValues(alpha: 0.4),
+                              borderRadius: BorderRadius.circular(16),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Systèmes décrits par ce modèle',
+                                  style: theme.textTheme.titleSmall,
+                                ),
+                                const SizedBox(height: 8),
+                                if (_cases.isEmpty)
+                                  const Text(
+                                    'Aucun cas relié pour l\'instant (liens '
+                                    '« cas de » sur le tableau ou la fiche).',
+                                  ),
+                                for (final c in _cases) Text('• ${c.title}'),
+                              ],
+                            ),
                           ),
                           const SizedBox(height: 16),
                         ],

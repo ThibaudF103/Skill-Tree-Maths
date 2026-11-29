@@ -32,6 +32,8 @@ void main() {
     );
 
     // L'exercice s'appuie sur le théorème.
+    await tester.ensureVisible(find.widgetWithText(TextButton, 'Utilisation'));
+    await settle(tester);
     await tester.tap(find.widgetWithText(TextButton, 'Utilisation'));
     await settle(tester);
     await tester.tap(find.text('Matrice compagnon'));
@@ -39,7 +41,12 @@ void main() {
     expect(find.text('Exercice · Matrice compagnon'), findsOneWidget);
 
     // Le théorème ne peut pas s'appuyer sur l'exercice : cycle.
-    await tester.ensureVisible(find.widgetWithText(TextButton, 'Prérequis'));
+    // Au milieu de la page (pas sous la barre du haut).
+    await Scrollable.ensureVisible(
+      tester.element(find.widgetWithText(TextButton, 'Prérequis')),
+      alignment: 0.5,
+    );
+    await settle(tester);
     await tester.tap(find.widgetWithText(TextButton, 'Prérequis'));
     await settle(tester);
     await tester.tap(find.text('Matrice compagnon'));

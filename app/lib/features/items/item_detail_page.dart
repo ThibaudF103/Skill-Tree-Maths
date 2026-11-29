@@ -12,6 +12,7 @@ import '../notes/note_split.dart';
 import '../trees/node_picker.dart';
 import 'anchors_section.dart';
 import 'item_editor.dart';
+import 'links_section.dart';
 import 'prerequisites_section.dart';
 
 /// Fiche d'une connaissance : contenu, état de révision, historique.
@@ -231,8 +232,15 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
                 ),
                 const SizedBox(height: 28),
                 _Section(
-                  title: 'Prérequis',
+                  title: 'Prérequis (« s\'appuie sur »)',
                   child: PrerequisitesSection(item: item),
+                ),
+                const SizedBox(height: 28),
+                _Section(
+                  title: item.isModel
+                      ? 'Modèle : ses cas, « voir aussi »'
+                      : 'Modèles et « voir aussi »',
+                  child: ModelLinksSection(item: item),
                 ),
                 const SizedBox(height: 28),
                 _Section(

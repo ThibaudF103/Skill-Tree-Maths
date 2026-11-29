@@ -488,6 +488,9 @@ class VergerStore {
       _db.prerequisites,
     )..where((p) => p.itemId.equals(id) | p.requiresId.equals(id))).get();
     final anchors = await _anchorsQuery(itemId: id).get();
+    final typed = await (_db.select(
+      _db.itemLinks,
+    )..where((l) => l.itemId.equals(id) | l.targetId.equals(id))).get();
     final noteIds = [
       for (final n in await (_db.select(
         _db.notes,
@@ -530,6 +533,7 @@ class VergerStore {
         if (graph.wouldCreateCycle(edge.itemId, edge.requiresId)) continue;
         await _db.into(_db.prerequisites).insertOnConflictUpdate(edge);
       }
+      await _insertLinks([for (final row in typed) _toLink2(row)]);
       final documents = {
         for (final d in await _db.select(_db.documents).get()) d.id,
       };
@@ -1382,6 +1386,144 @@ class VergerStore {
   static ResourceLink _toLink(ResourceLinkRow row) =>
       (documentId: row.documentId, nodeId: row.nodeId);
 
+  // --- Liens typés et cartes modèles ---------------------------------------
+
+  /// Fait de [itemId] une carte modèle, ou non. Les liens « cas de » vers
+  /// une carte qui n'est plus un modèle sont retirés ([removed]) ;
+  /// l'annulation remet l'indicateur et ces liens.
+  Future<({int removed, Deletion undo})> setModel(
+    String itemId,
+    bool isModel,
+  ) => _db.transaction(() async {
+    final before = await item(itemId);
+    await (_db.update(_db.items)..where((i) => i.id.equals(itemId))).write(
+      ItemsCompanion(isModel: Value(isModel), updatedAt: Value(_now())),
+    );
+    final removed = await _dropOrphanCaseOf();
+    return (
+      removed: removed.length,
+      undo: Deletion._(() async {
+        if (before == null || await item(itemId) == null) {
+          throw StateError('La connaissance a été supprimée.');
+        }
+        await (_db.update(_db.items)..where((i) => i.id.equals(itemId))).write(
+          ItemsCompanion(isModel: Value(before.isModel)),
+        );
+        await _insertLinks([for (final row in removed) _toLink2(row)]);
+      }),
+    );
+  });
+
+  /// Retire les liens « cas de » dont la cible n'est pas (ou plus) une
+  /// carte modèle ; renvoie les lignes retirées. Appelé par tout ce qui
+  /// peut retirer l'indicateur (fiche, import d'un paquet, restauration).
+  Future<List<ItemLinkRow>> _dropOrphanCaseOf() async {
+    final models = _db.selectOnly(_db.items)
+      ..addColumns([_db.items.id])
+      ..where(_db.items.isModel.equals(true));
+    final orphans =
+        await (_db.select(_db.itemLinks)..where(
+              (l) =>
+                  l.type.equalsValue(ItemLinkType.caseOf) &
+                  l.targetId.isNotInQuery(models),
+            ))
+            .get();
+    for (final row in orphans) {
+      await (_db.delete(_db.itemLinks)..where(
+            (l) =>
+                l.itemId.equals(row.itemId) &
+                l.targetId.equals(row.targetId) &
+                l.type.equalsValue(row.type),
+          ))
+          .go();
+    }
+    return orphans;
+  }
+
+  /// Tous les liens entre connaissances, prérequis compris.
+  Future<List<ItemLink>> links() => _db.transaction(
+    () async => [
+      for (final p in await prerequisites())
+        (fromId: p.itemId, toId: p.requiresId, type: ItemLinkType.prerequisite),
+      ...await _typedLinks(),
+    ],
+  );
+
+  /// [links], à chaque changement des prérequis ou des liens.
+  Stream<List<ItemLink>> watchLinks() => _db
+      .customSelect('SELECT 1', readsFrom: {_db.prerequisites, _db.itemLinks})
+      .watch()
+      .asyncMap((_) => links());
+
+  Future<List<ItemLink>> _typedLinks() async =>
+      (await _db.select(_db.itemLinks).get()).map(_toLink2).toList();
+
+  static ItemLink _toLink2(ItemLinkRow row) =>
+      (fromId: row.itemId, toId: row.targetId, type: row.type);
+
+  /// Ajoute un lien (sans effet s'il existe déjà). Prérequis : refusé
+  /// ([StateError]) s'il créerait un cycle ; « cas de » : la cible doit
+  /// être une carte modèle ([ArgumentError]) ; jamais vers soi-même.
+  Future<void> addLink(ItemLink link) => _db.transaction(() async {
+    if (link.fromId == link.toId) {
+      throw ArgumentError('Une connaissance ne se relie pas à elle-même.');
+    }
+    final to = await item(link.toId);
+    if (await item(link.fromId) == null || to == null) {
+      throw StateError('L\'une des deux connaissances a été supprimée.');
+    }
+    switch (link.type) {
+      case ItemLinkType.prerequisite:
+        await addPrerequisite(link.fromId, link.toId);
+      case ItemLinkType.caseOf:
+        if (!to.isModel) {
+          throw ArgumentError(
+            '« Cas de » : « ${to.title} » n\'est pas une carte modèle.',
+          );
+        }
+        await _insertLinks([link]);
+      case ItemLinkType.seeAlso:
+        await _insertLinks([link]);
+    }
+  });
+
+  /// Retire un lien ; l'annulation le remet (refusée si elle n'a plus de
+  /// sens : connaissance supprimée, cycle, cible qui n'est plus un modèle).
+  Future<Deletion> removeLink(ItemLink link) => _db.transaction(() async {
+    if (link.type == ItemLinkType.prerequisite) {
+      return removePrerequisite(link.fromId, link.toId);
+    }
+    final l = link.normalized;
+    await (_db.delete(_db.itemLinks)..where(
+          (r) =>
+              r.itemId.equals(l.fromId) &
+              r.targetId.equals(l.toId) &
+              r.type.equalsValue(l.type),
+        ))
+        .go();
+    return Deletion._(() => addLink(l));
+  });
+
+  /// Insère des liens « cas de » / « voir aussi » (forme canonique) ; un
+  /// lien vers un inconnu, ou un « cas de » vers une carte qui n'est pas un
+  /// modèle, est ignoré.
+  Future<void> _insertLinks(Iterable<ItemLink> links) async {
+    for (final raw in links) {
+      if (raw.type == ItemLinkType.prerequisite || raw.fromId == raw.toId) {
+        continue;
+      }
+      final l = raw.normalized;
+      final from = await item(l.fromId), to = await item(l.toId);
+      if (from == null || to == null) continue;
+      if (l.type == ItemLinkType.caseOf && !to.isModel) continue;
+      await _db
+          .into(_db.itemLinks)
+          .insertOnConflictUpdate(
+            ItemLinkRow(itemId: l.fromId, targetId: l.toId, type: l.type),
+          );
+    }
+  }
+
   // --- Prérequis entre connaissances ---------------------------------------
 
   /// Ajoute « [itemId] s'appuie sur [requiresId] » (sans effet s'il existe
@@ -1733,6 +1875,7 @@ class VergerStore {
       resourceLinks: await resourceLinks(),
       prerequisites: await prerequisites(),
       boardStrokes: await boardStrokes(),
+      links: await _typedLinks(),
     );
   }
 
@@ -1743,6 +1886,7 @@ class VergerStore {
         archive.validate();
         await _db.delete(_db.reviewLogs).go();
         await _db.delete(_db.boardStrokes).go();
+        await _db.delete(_db.itemLinks).go();
         await _db.delete(_db.prerequisites).go();
         await _db.delete(_db.resourceLinks).go();
         await _db.delete(_db.notes).go();
@@ -1800,6 +1944,8 @@ class VergerStore {
           await linkResource(link.documentId, link.nodeId);
         }
         await _insertPrerequisites(archive.prerequisites);
+        await _insertLinks(archive.links);
+        await _dropOrphanCaseOf();
         for (final stroke in archive.boardStrokes) {
           await _db.into(_db.boardStrokes).insert(_strokeRow(stroke));
         }
@@ -1862,6 +2008,7 @@ class VergerStore {
                 sortIndex: item.sortIndex,
                 createdAt: created,
                 updatedAt: created,
+                isModel: item.isModel,
               ),
             ),
           );
@@ -1869,6 +2016,10 @@ class VergerStore {
     await _insertPrerequisites([
       for (final e in archive.prerequisites)
         (itemId: itemIds[e.itemId]!, requiresId: itemIds[e.requiresId]!),
+    ]);
+    await _insertLinks([
+      for (final l in archive.links)
+        (fromId: itemIds[l.fromId]!, toId: itemIds[l.toId]!, type: l.type),
     ]);
     return (nodes.where((n) => n.isTree).toList(), newIds, itemIds);
   }
@@ -1926,6 +2077,7 @@ class VergerStore {
             sortIndex: i.sortIndex,
             createdAt: i.createdAt,
             updatedAt: i.updatedAt,
+            isModel: i.isModel,
           ),
     ];
     final itemIds = {for (final i in items) i.id};
@@ -1971,6 +2123,11 @@ class VergerStore {
       prerequisites: [
         for (final e in await prerequisites())
           if (itemIds.contains(e.itemId) && itemIds.contains(e.requiresId)) e,
+      ],
+      // Liens « cas de » / « voir aussi » internes au paquet.
+      links: [
+        for (final l in await _typedLinks())
+          if (itemIds.contains(l.fromId) && itemIds.contains(l.toId)) l,
       ],
       title: root.title,
     );
@@ -2140,6 +2297,7 @@ class VergerStore {
             autoExercise: Value(item.autoExercise),
             sortIndex: Value(item.sortIndex),
             updatedAt: Value(item.updatedAt.toUtc()),
+            isModel: Value(item.isModel),
           ),
         );
       } else {
@@ -2158,6 +2316,7 @@ class VergerStore {
                   sortIndex: item.sortIndex,
                   createdAt: item.createdAt,
                   updatedAt: item.updatedAt,
+                  isModel: item.isModel,
                 ),
               ),
             );
@@ -2313,6 +2472,28 @@ class VergerStore {
             ),
           );
     }
+    // Une connaissance qui n'est plus un modèle (selon le paquet) perd ses
+    // « cas de » : l'ensemble reste cohérent (et sauvegardable).
+    await _dropOrphanCaseOf();
+    // Liens « cas de » / « voir aussi » : en remplaçant, ceux du paquet
+    // remplacent les liens internes ; un « cas de » dont la cible n'est plus
+    // un modèle est ignoré.
+    if (replace) {
+      await (_db.delete(_db.itemLinks)..where(
+            (l) =>
+                l.itemId.isIn(plan.targetItems) &
+                l.targetId.isIn(plan.targetItems),
+          ))
+          .go();
+    }
+    await _insertLinks([
+      for (final l in archive.links)
+        (
+          fromId: plan.itemIds[l.fromId]!,
+          toId: plan.itemIds[l.toId]!,
+          type: l.type,
+        ),
+    ]);
     // Prérequis du paquet, sauf ceux qui formeraient un cycle avec les liens
     // locaux conservés.
     final edges = await prerequisites();
@@ -2841,6 +3022,7 @@ class VergerStore {
     boardSize: row.boardWidth == null || row.boardHeight == null
         ? null
         : (width: row.boardWidth!, height: row.boardHeight!),
+    isModel: row.isModel,
   );
 
   static ItemsCompanion _itemCompanion(KnowledgeItem item) =>
@@ -2860,6 +3042,7 @@ class VergerStore {
         boardY: Value(item.boardPosition?.y),
         boardWidth: Value(item.boardSize?.width),
         boardHeight: Value(item.boardSize?.height),
+        isModel: Value(item.isModel),
       );
 
   static ItemsCompanion _schedulingCompanion(SchedulingState s) =>

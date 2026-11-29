@@ -105,7 +105,7 @@ class _PrerequisitesSectionState extends State<PrerequisitesSection> {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _LinkList(
+                LinkList(
                   label: 'S\'appuie sur',
                   empty: 'Aucun prérequis.',
                   items: requires,
@@ -119,7 +119,7 @@ class _PrerequisitesSectionState extends State<PrerequisitesSection> {
                   ),
                 ),
                 const SizedBox(height: 16),
-                _LinkList(
+                LinkList(
                   label: 'Utilisée par',
                   empty: 'Aucune connaissance ne s\'appuie sur celle-ci.',
                   items: usedBy,
@@ -141,8 +141,10 @@ class _PrerequisitesSectionState extends State<PrerequisitesSection> {
   }
 }
 
-class _LinkList extends StatelessWidget {
-  const _LinkList({
+/// Liste de connaissances liées, avec « ajouter » et « retirer le lien ».
+class LinkList extends StatelessWidget {
+  const LinkList({
+    super.key,
     required this.label,
     required this.empty,
     required this.items,

@@ -387,4 +387,35 @@ void main() {
       await store.close();
     },
   );
+
+  test(
+    'v12 → v13 : connaissances conservées, modèles et liens disponibles',
+    () async {
+      final schema = await verifier.schemaAt(12);
+      final db = schema.rawDatabase;
+      db.execute(
+        "INSERT INTO nodes (id, parent_id, title, sort_index, curriculum_key, "
+        "origin, created_at) VALUES ('t', NULL, 'Mécanique', 0, NULL, 'user', "
+        "'2026-03-02T09:00:00.000Z')",
+      );
+      for (final id in ['m', 'p']) {
+        db.execute(
+          "INSERT INTO items (id, node_id, kind, title, body, level, sort_index, "
+          "suspended, created_at, updated_at, phase, step, stability, difficulty, "
+          "due, last_review, reps, lapses, auto_exercise) VALUES ('$id', 't', "
+          "'definition', '$id', NULL, NULL, 0, 0, '2026-03-02T09:00:00.000Z', "
+          "'2026-03-02T09:00:00.000Z', 'newItem', NULL, NULL, NULL, NULL, NULL, "
+          "0, 0, NULL)",
+        );
+      }
+
+      final store = VergerStore(VergerDatabase(schema.newConnection()));
+      expect((await store.item('m'))!.isModel, isFalse);
+      expect(await store.links(), isEmpty);
+      await store.setModel('m', true);
+      await store.addLink((fromId: 'p', toId: 'm', type: ItemLinkType.caseOf));
+      expect(await store.links(), hasLength(1));
+      await store.close();
+    },
+  );
 }

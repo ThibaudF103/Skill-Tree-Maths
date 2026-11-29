@@ -65,6 +65,9 @@ class Items extends Table {
   RealColumn get boardWidth => real().nullable()();
   RealColumn get boardHeight => real().nullable()();
 
+  /// Carte « modèle », cible des liens « cas de » (v13).
+  BoolColumn get isModel => boolean().withDefault(const Constant(false))();
+
   @override
   Set<Column> get primaryKey => {id};
 }
@@ -160,6 +163,22 @@ class Prerequisites extends Table {
 
   @override
   Set<Column> get primaryKey => {itemId, requiresId};
+}
+
+/// Liens typés entre connaissances (v13) : « cas de » ([targetId] est une
+/// carte modèle) et « voir aussi » (symétrique, le plus petit identifiant
+/// en [itemId]). Les prérequis restent dans [Prerequisites].
+@DataClassName('ItemLinkRow')
+@TableIndex(name: 'item_links_target', columns: {#targetId})
+class ItemLinks extends Table {
+  TextColumn get itemId =>
+      text().references(Items, #id, onDelete: KeyAction.cascade)();
+  TextColumn get targetId =>
+      text().references(Items, #id, onDelete: KeyAction.cascade)();
+  TextColumn get type => textEnum<ItemLinkType>()();
+
+  @override
+  Set<Column> get primaryKey => {itemId, targetId, type};
 }
 
 /// Liens connaissance ↔ endroit d'un contenu : zone d'une page de PDF, ou
@@ -270,13 +289,14 @@ class Settings extends Table {
     ResourceLinks,
     Prerequisites,
     BoardStrokes,
+    ItemLinks,
   ],
 )
 class VergerDatabase extends _$VergerDatabase {
   VergerDatabase(super.executor);
 
   @override
-  int get schemaVersion => 12;
+  int get schemaVersion => 13;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -376,6 +396,12 @@ class VergerDatabase extends _$VergerDatabase {
         await m.addColumn(schema.items, schema.items.boardWidth);
         await m.addColumn(schema.items, schema.items.boardHeight);
         await m.createTable(schema.boardStrokes);
+      },
+      from12To13: (m, schema) async {
+        // v13 : cartes modèles et liens « cas de » / « voir aussi ».
+        await m.addColumn(schema.items, schema.items.isModel);
+        await m.createTable(schema.itemLinks);
+        await m.createIndex(schema.itemLinksTarget);
       },
     ),
     beforeOpen: (details) async {
