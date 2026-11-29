@@ -24,10 +24,10 @@ enum BoardDetail {
   near;
 
   /// En dessous : vue de loin.
-  static const farBelow = 0.35;
+  static const farBelow = BoardLod.farBelow;
 
   /// À partir de : rendu LaTeX des cartes.
-  static const latexFrom = 0.7;
+  static const latexFrom = BoardLod.latexFrom;
 
   static BoardDetail of(double scale) => scale < farBelow
       ? far
@@ -358,7 +358,11 @@ class BoardCanvas extends StatefulWidget {
     this.onArrowTap,
     this.onLongPressItem,
     this.picked = const {},
+    this.flashRegion,
   });
+
+  /// Région mise en évidence un instant (résultat d'une recherche).
+  final String? flashRegion;
 
   /// Appui long sur une carte (sélection pour une leçon, actions d'une
   /// référence).
@@ -558,7 +562,9 @@ class _BoardCanvasState extends State<BoardCanvas> {
                 region: r,
                 band: scene.config.titleBand(r.depth),
                 showTitle: !far,
-                highlight: drag?.highlight == r.node.id,
+                highlight:
+                    drag?.highlight == r.node.id ||
+                    widget.flashRegion == r.node.id,
                 onTap: widget.onOpenNode == null ? null : () => onTapNode(r),
               ),
             ),
@@ -685,26 +691,76 @@ class _BoardCanvasState extends State<BoardCanvas> {
           // Écriture libre, au-dessus des cartes : seule la partie visible.
           // Calque à part, mis en cache : écrire un trait ne le redessine
           // pas, ni les cartes.
-          Positioned.fill(
-            key: const ValueKey('strokes'),
-            child: IgnorePointer(
-              child: RepaintBoundary(
-                child: CustomPaint(
-                  painter: _StrokesPainter(
-                    [
-                      for (final s in scene.strokes)
-                        if (!widget.hiddenStrokes.contains(s.id) &&
-                            _local(s.bounds, scene.origin).overlaps(view.area))
-                          s,
-                    ],
-                    scene.origin,
-                    widget.selectedStrokes,
-                    Theme.of(context).colorScheme.primary,
+          // De très loin, l'écriture n'est plus dessinée ; de loin, elle est
+          // simplifiée (moins de points).
+          if (BoardLod.inkVisible(view.scale))
+            Positioned.fill(
+              key: const ValueKey('strokes'),
+              child: IgnorePointer(
+                child: RepaintBoundary(
+                  child: CustomPaint(
+                    painter: _StrokesPainter(
+                      [
+                        for (final s in scene.strokes)
+                          if (!widget.hiddenStrokes.contains(s.id) &&
+                              _local(
+                                s.bounds,
+                                scene.origin,
+                              ).overlaps(view.area))
+                            s,
+                      ],
+                      scene.origin,
+                      widget.selectedStrokes,
+                      Theme.of(context).colorScheme.primary,
+                      tolerance: BoardLod.inkTolerance(view.scale),
+                      level: view.step,
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
+          // De loin : les liens regroupés par paire de régions, comptés.
+          if (far && widget.links.isNotEmpty)
+            Positioned.fill(
+              key: const ValueKey('aggregated arrows'),
+              child: IgnorePointer(
+                child: CustomPaint(
+                  painter: _AggregatedPainter(
+                    aggregateLinks(
+                      widget.links,
+                      nodeOfItem: {
+                        for (final c in scene.cards) c.item.id: c.item.nodeId,
+                      },
+                      parentOf: {
+                        for (final r in scene.regions)
+                          r.node.id: r.node.parentId,
+                      },
+                      regions: {
+                        for (final r in scene.regions)
+                          r.node.id: BoardRect(
+                            r.rect.left,
+                            r.rect.top,
+                            r.rect.width,
+                            r.rect.height,
+                          ),
+                      },
+                      // Très loin : entre arbres ; sinon entre chapitres.
+                      depth: view.scale < 0.12 ? 0 : 1,
+                      types: widget.visibleLinkTypes,
+                      view: BoardRect(
+                        view.area.left,
+                        view.area.top,
+                        view.area.width,
+                        view.area.height,
+                      ),
+                    ),
+                    view.scale,
+                    Theme.of(context).colorScheme.onSurfaceVariant,
+                    Theme.of(context).colorScheme.surface,
+                  ),
+                ),
+              ),
+            ),
           // Trait en cours et lasso : seul ce calque suit le stylet.
           Positioned.fill(
             key: const ValueKey('live ink'),
@@ -1210,7 +1266,18 @@ Rect _local(BoardRect r, Offset origin) =>
 /// Écriture libre du tableau (traits visibles), traits pris au lasso mis
 /// en évidence.
 class _StrokesPainter extends CustomPainter {
-  _StrokesPainter(this.strokes, this.origin, this.selected, this.accent);
+  _StrokesPainter(
+    this.strokes,
+    this.origin,
+    this.selected,
+    this.accent, {
+    this.tolerance = 0,
+    this.level = 0,
+  });
+
+  /// Simplification (unités du tableau), selon le palier de zoom [level].
+  final double tolerance;
+  final int level;
 
   final List<BoardStroke> strokes;
   final Offset origin;
@@ -1236,19 +1303,22 @@ class _StrokesPainter extends CustomPainter {
       }
       canvas.drawPath(path, halo..strokeWidth = a.width * 4 + 8);
     }
+    final key = tolerance <= 0 ? -1000 : level;
     for (final s in strokes) {
-      canvas.drawPicture(_pictures[s] ??= _record(s));
+      final cache = _pictures[s] ??= {};
+      canvas.drawPicture(cache[key] ??= _record(s, tolerance));
     }
     canvas.restore();
   }
 
-  /// Dessin de chaque trait, enregistré une fois (coordonnées du tableau).
-  static final _pictures = Expando<ui.Picture>('traits du tableau');
+  /// Dessin de chaque trait, enregistré une fois par palier de
+  /// simplification (coordonnées du tableau).
+  static final _pictures = Expando<Map<int, ui.Picture>>('traits du tableau');
 
-  static ui.Picture _record(BoardStroke s) {
+  static ui.Picture _record(BoardStroke s, double tolerance) {
     final recorder = ui.PictureRecorder();
     InkPainter(
-      ink: InkDrawing([s.absolute]),
+      ink: InkDrawing([simplifyStroke(s.absolute, tolerance)]),
       scale: 1,
     ).paint(Canvas(recorder), Size.zero);
     return recorder.endRecording();
@@ -1260,7 +1330,8 @@ class _StrokesPainter extends CustomPainter {
       !_sameIds(old.strokes, strokes) ||
       old.origin != origin ||
       old.selected != selected ||
-      old.accent != accent;
+      old.accent != accent ||
+      old.tolerance != tolerance;
 
   static bool _sameIds(List<BoardStroke> a, List<BoardStroke> b) {
     for (var i = 0; i < a.length; i++) {
@@ -1569,4 +1640,107 @@ class _LinkDraftPainter extends CustomPainter {
   @override
   bool shouldRepaint(_LinkDraftPainter old) =>
       old.draft != draft || old.cards != cards || old.accent != accent;
+}
+
+/// Flèches regroupées de loin : une par paire de régions et par type,
+/// épaissie selon le nombre de liens, avec ce nombre au milieu.
+class _AggregatedPainter extends CustomPainter {
+  _AggregatedPainter(this.arrows, this.scale, this.color, this.background);
+
+  final List<AggregatedArrow> arrows;
+  final double scale;
+  final Color color;
+  final Color background;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    for (final g in arrows) {
+      final a = g.arrow;
+      final style = arrowStyle(g.type);
+      // Épaisseur à l'écran : de 3 à 10 px selon le nombre.
+      final px = (3 + 2 * math.log(g.count) / math.ln2).clamp(3.0, 10.0);
+      final paint = Paint()
+        ..color = color.withValues(alpha: 0.7)
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round
+        ..strokeWidth = px / scale;
+      final path = Path()
+        ..moveTo(a.start.x, a.start.y)
+        ..quadraticBezierTo(a.control.x, a.control.y, a.end.x, a.end.y);
+      if (style.dashes == null) {
+        canvas.drawPath(path, paint);
+      } else {
+        final dash = style.dashes!.map((d) => d * 2 / scale).toList();
+        for (final metric in path.computeMetrics()) {
+          var d = 0.0;
+          var k = 0;
+          while (d < metric.length) {
+            final len = dash[k % dash.length];
+            if (k.isEven) {
+              canvas.drawPath(metric.extractPath(d, d + len), paint);
+            }
+            d += len;
+            k++;
+          }
+        }
+      }
+      if (style.head) {
+        final dir = a.endDirection;
+        final size = (px * 3) / scale;
+        final back = Offset(a.end.x - dir.dx * size, a.end.y - dir.dy * size);
+        final normal = Offset(-dir.dy * size * 0.5, dir.dx * size * 0.5);
+        canvas.drawPath(
+          Path()
+            ..moveTo(a.end.x, a.end.y)
+            ..lineTo(back.dx + normal.dx, back.dy + normal.dy)
+            ..lineTo(back.dx - normal.dx, back.dy - normal.dy)
+            ..close(),
+          Paint()..color = color.withValues(alpha: 0.7),
+        );
+      }
+      // Le nombre de liens, à taille constante à l'écran.
+      final mid = a.pointAt(0.5);
+      final text = TextPainter(
+        text: TextSpan(
+          text: '${g.count}',
+          style: TextStyle(
+            fontSize: 13 / scale,
+            fontWeight: FontWeight.w700,
+            color: color,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      final pad = 4 / scale;
+      final box = Rect.fromCenter(
+        center: Offset(mid.x, mid.y),
+        width: text.width + 2 * pad,
+        height: text.height + pad,
+      );
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(box, Radius.circular(box.height / 2)),
+        Paint()..color = background.withValues(alpha: 0.9),
+      );
+      text.paint(canvas, box.topLeft + Offset(pad, pad / 2));
+    }
+  }
+
+  @override
+  bool shouldRepaint(_AggregatedPainter old) =>
+      old.arrows.length != arrows.length ||
+      old.scale != scale ||
+      old.color != color ||
+      !_same(old.arrows, arrows);
+
+  static bool _same(List<AggregatedArrow> a, List<AggregatedArrow> b) {
+    for (var i = 0; i < a.length; i++) {
+      if (a[i].count != b[i].count ||
+          a[i].fromRegion != b[i].fromRegion ||
+          a[i].toRegion != b[i].toRegion ||
+          a[i].type != b[i].type) {
+        return false;
+      }
+    }
+    return true;
+  }
 }

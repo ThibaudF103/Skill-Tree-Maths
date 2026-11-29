@@ -335,5 +335,5 @@ de démonstration (deux mois de révisions simulées).
 | 11 | Vidéos YouTube : lecteur intégré, extraits recto/verso ✅ |
 | 12 | Arbre de compétences : prérequis entre connaissances (modèle, fiche) ✅, liens tirés du poly ✅, vue graphe ✅, déblocage progressif des nouvelles cartes et révisions implicites ✅ |
 | 13 | Notes manuscrites : stylet (Apple Pencil), souris ou doigt ; stylo, surligneur, gomme, annuler ✅ |
-| 14 | Tableau (voir [TABLEAU.md](TABLEAU.md)) : étape 1, tableau en lecture seule généré depuis l'arbre, schéma v11 ✅ ; étape 2, édition (cartes, régions, « Non classées ») ✅ ; étape 3, cartes écrites au stylet et depuis les notes, schéma v12 ✅ ; étape 4, liens typés et cartes modèles, schéma v13 ✅ ; étape 5, tableaux de leçon et références, schéma v14 ✅ |
+| 14 | Tableau (voir [TABLEAU.md](TABLEAU.md)) : étape 1, tableau en lecture seule généré depuis l'arbre, schéma v11 ✅ ; étape 2, édition (cartes, régions, « Non classées ») ✅ ; étape 3, cartes écrites au stylet et depuis les notes, schéma v12 ✅ ; étape 4, liens typés et cartes modèles, schéma v13 ✅ ; étape 5, tableaux de leçon et références, schéma v14 ✅ ; étape 6, plan réduit, recherche, flèches regroupées de loin ✅ |
 | ensuite | Déplacement par l'interface, LaTeX, statistiques, programme officiel, verger, iPad… |

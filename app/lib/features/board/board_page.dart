@@ -16,6 +16,7 @@ import '../notes/ink_editor.dart' show inkColors;
 import '../trees/trees_page.dart';
 import 'board_canvas.dart';
 import 'board_focus.dart';
+import 'board_minimap.dart';
 import 'lesson_actions.dart';
 
 /// Vue « Tableau » : toute la hiérarchie sur une toile infinie, les nœuds en
@@ -53,7 +54,25 @@ enum BoardTool {
   lasso,
 }
 
-class _BoardPageState extends State<BoardPage> {
+class _BoardPageState extends State<BoardPage>
+    with SingleTickerProviderStateMixin {
+  // --- Plan réduit, recherche ---------------------------------------------
+
+  /// Plan réduit affiché (en haut à gauche, sous la barre des liens).
+  var _minimap = true;
+
+  /// Animation de la vue vers un résultat de recherche.
+  late final _move = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 450),
+  );
+  Matrix4Tween? _moveTween;
+
+  /// Résultat mis en évidence un instant (carte ou région).
+  String? _flashItem;
+  String? _flashRegion;
+  Timer? _flashTimer;
+
   final _controller = TransformationController();
   StreamSubscription<BoardSnapshot>? _sub;
   List<KnowledgeNode>? _nodes;
@@ -296,6 +315,8 @@ class _BoardPageState extends State<BoardPage> {
     _notesSub?.cancel();
     _linksSub?.cancel();
     _linkDraft.dispose();
+    _move.dispose();
+    _flashTimer?.cancel();
     boardFocus.removeListener(_focusRequested);
     _liveStroke.dispose();
     _lasso.dispose();
@@ -1124,6 +1145,87 @@ class _BoardPageState extends State<BoardPage> {
     );
   }
 
+  double get _scale => _controller.value.getMaxScaleOnAxis();
+
+  /// Vue de zoom [scale] centrée sur le point [p] du dessin.
+  Matrix4 _centered(Offset p, double scale) => Matrix4.identity()
+    ..translateByDouble(
+      _viewport.width / 2 - p.dx * scale,
+      _viewport.height / 2 - p.dy * scale,
+      0,
+      1,
+    )
+    ..scaleByDouble(scale, scale, scale, 1);
+
+  /// Anime la vue jusqu'à [target].
+  Future<void> _animateTo(Matrix4 target) async {
+    _moveTween = Matrix4Tween(begin: _controller.value.clone(), end: target);
+    void tick() {
+      final tween = _moveTween;
+      if (tween == null) return;
+      _setView(tween.transform(Curves.easeInOut.transform(_move.value)));
+    }
+
+    _move
+      ..removeListener(tick)
+      ..addListener(tick);
+    await _move.forward(from: 0);
+    _move.removeListener(tick);
+  }
+
+  /// « Rechercher » : cartes (et régions sur le tableau principal) par
+  /// titre ; la vue va au résultat, mis en évidence un instant.
+  Future<void> _search() async {
+    final scene = _scene;
+    if (scene == null) return;
+    final cards = {for (final c in scene.cards) c.item.id: c.item.title};
+    final regions = {for (final r in scene.regions) r.node.id: r.node.title};
+    final hit = await showDialog<BoardSearchHit>(
+      context: context,
+      builder: (context) => _SearchDialog(cards: cards, regions: regions),
+    );
+    if (hit == null || !mounted) return;
+    final current = _scene;
+    if (current == null || _viewport.isEmpty) return;
+    Rect? target;
+    if (hit.isRegion) {
+      target = current.regions
+          .where((r) => r.node.id == hit.id)
+          .firstOrNull
+          ?.rect;
+    } else {
+      target = current.cards
+          .where((c) => c.item.id == hit.id)
+          .firstOrNull
+          ?.rect;
+    }
+    if (target == null) return;
+    // Une carte : lisible ; une région : entière dans la vue.
+    final scale = hit.isRegion
+        ? math
+              .min(
+                _viewport.width * 0.9 / target.width,
+                _viewport.height * 0.9 / target.height,
+              )
+              .clamp(BoardPage.minScale, 1.0)
+        : 1.0;
+    await _animateTo(_centered(target.center, scale));
+    if (!mounted) return;
+    setState(() {
+      _flashItem = hit.isRegion ? null : hit.id;
+      _flashRegion = hit.isRegion ? hit.id : null;
+    });
+    _flashTimer?.cancel();
+    _flashTimer = Timer(const Duration(milliseconds: 1000), () {
+      if (mounted) {
+        setState(() {
+          _flashItem = null;
+          _flashRegion = null;
+        });
+      }
+    });
+  }
+
   /// Centre la vue sur la carte [itemId] du tableau affiché.
   void _centerOn(String itemId) {
     final card = _scene?.cards.where((c) => c.item.id == itemId).firstOrNull;
@@ -1878,7 +1980,8 @@ class _BoardPageState extends State<BoardPage> {
                         _selectedLink = link;
                       }),
                       onLongPressItem: _onLongPressItem,
-                      picked: {..._picked, ?_refSelected},
+                      picked: {..._picked, ?_refSelected, ?_flashItem},
+                      flashRegion: _flashRegion,
                     ),
                   ),
                 ),
@@ -1940,6 +2043,19 @@ class _BoardPageState extends State<BoardPage> {
               top: 16,
               child: SafeArea(child: _linkTypeBar()),
             ),
+            if (_minimap && !viewport.isEmpty)
+              Positioned(
+                left: 16,
+                top: 72,
+                child: SafeArea(
+                  child: BoardMinimap(
+                    scene: scene,
+                    controller: _controller,
+                    viewport: viewport,
+                    onJump: (p) => _setView(_centered(p, _scale)),
+                  ),
+                ),
+              ),
             if (_model != null) _modelPanel(scene),
             if (_selectedLink case final link?) _linkBar(link),
             if (_selected.isNotEmpty)
@@ -2045,11 +2161,32 @@ class _BoardPageState extends State<BoardPage> {
               right: 16,
               bottom: 16,
               child: SafeArea(
-                child: FloatingActionButton.extended(
-                  heroTag: null,
-                  onPressed: _fit,
-                  icon: const Icon(Icons.fit_screen),
-                  label: const Text('Recentrer'),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    FloatingActionButton.small(
+                      heroTag: null,
+                      tooltip: 'Rechercher une carte ou une région',
+                      onPressed: _search,
+                      child: const Icon(Icons.search),
+                    ),
+                    const SizedBox(height: 8),
+                    FloatingActionButton.small(
+                      heroTag: null,
+                      tooltip: _minimap
+                          ? 'Masquer le plan'
+                          : 'Afficher le plan',
+                      onPressed: () => setState(() => _minimap = !_minimap),
+                      child: Icon(_minimap ? Icons.map : Icons.map_outlined),
+                    ),
+                    const SizedBox(height: 8),
+                    FloatingActionButton.extended(
+                      heroTag: null,
+                      onPressed: _fit,
+                      icon: const Icon(Icons.fit_screen),
+                      label: const Text('Recentrer'),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -2175,4 +2312,87 @@ class _LegendPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_LegendPainter old) => old.type != type;
+}
+
+/// Recherche d'une carte ou d'une région par son titre.
+class _SearchDialog extends StatefulWidget {
+  const _SearchDialog({required this.cards, required this.regions});
+
+  final Map<String, String> cards;
+  final Map<String, String> regions;
+
+  @override
+  State<_SearchDialog> createState() => _SearchDialogState();
+}
+
+class _SearchDialogState extends State<_SearchDialog> {
+  final _query = TextEditingController();
+
+  @override
+  void dispose() {
+    _query.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hits = searchBoard(
+      _query.text,
+      cards: widget.cards,
+      regions: widget.regions,
+    );
+    return AlertDialog(
+      title: const Text('Rechercher sur le tableau'),
+      content: SizedBox(
+        width: 460,
+        height: 380,
+        child: Column(
+          children: [
+            TextField(
+              controller: _query,
+              autofocus: true,
+              decoration: const InputDecoration(
+                prefixIcon: Icon(Icons.search),
+                hintText: 'Titre d\'une carte ou d\'une région',
+                border: OutlineInputBorder(),
+              ),
+              onChanged: (_) => setState(() {}),
+              onSubmitted: (_) {
+                if (hits.isNotEmpty) Navigator.pop(context, hits.first);
+              },
+            ),
+            const SizedBox(height: 8),
+            Expanded(
+              child: ListView(
+                children: [
+                  for (final h in hits)
+                    ListTile(
+                      leading: Icon(
+                        h.isRegion
+                            ? Icons.crop_square
+                            : Icons.sticky_note_2_outlined,
+                      ),
+                      title: Text(h.title),
+                      subtitle: Text(h.isRegion ? 'Région' : 'Carte'),
+                      onTap: () => Navigator.pop(context, h),
+                    ),
+                  if (_query.text.trim().isNotEmpty && hits.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.all(16),
+                      child: Text('Aucun résultat.'),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Fermer'),
+        ),
+      ],
+    );
+  }
 }

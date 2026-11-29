@@ -82,7 +82,7 @@ connaissances), les nouveaux venus sont placés.
 | 3 | Créer des cartes au stylet sur le tableau, et depuis les notes ✅ |
 | 4 | Liens, cartes « modèle », mise en évidence ✅ |
 | 5 | Cartes-références, tableaux de leçon ✅ |
-| 6 | Performances, zoom sémantique avancé |
+| 6 | Performances, zoom sémantique avancé ✅ |
 
 ## Étape 1 (faite)
 
@@ -301,3 +301,37 @@ deux à jour ensemble.
 - Limites : pas de chevauchement résolu entre références ; annotation
   visible dans la barre de la référence seulement ; pas de références sur
   le tableau principal.
+
+## Étape 6 (faite) : performances et zoom sémantique
+
+- **Décisions pures** (`board_lod.dart`, verger_core, testées sans écran) :
+  seuils de détail (`BoardLod` : vue de loin sous 0,35, LaTeX à partir de
+  0,7, écriture simplifiée de loin et cachée sous 0,08), simplification
+  des traits (Douglas-Peucker, un demi-pixel à l'écran), regroupement des
+  liens, plan réduit, recherche.
+- **De loin** : titres des régions seuls, à taille constante à l'écran ;
+  cartes en blocs (un seul dessin) ; écriture simplifiée (dessin de chaque
+  trait mis en cache par palier de zoom), puis plus du tout ; **flèches
+  regroupées** : une par paire de régions et par type (entre chapitres, ou
+  entre arbres de très loin), épaissie selon le nombre de liens, avec ce
+  nombre au milieu ; les liens internes à une région disparaissent. De
+  près, retour aux flèches une à une.
+- **Tri par la vue** : régions, cartes, traits et flèches (une à une ou
+  regroupées) seulement s'ils touchent la zone construite (la vue plus une
+  marge, arrondie à une grille : rien n'est reconstruit tant qu'on reste
+  dans la même case et le même palier).
+- **Plan réduit** (en haut à gauche, masquable par le bouton « Plan ») :
+  les régions (dessinées une fois par tableau, calque à part) et la vue
+  courante en cadre (seul calque qui suit les déplacements) ; toucher ou
+  glisser y déplace la vue.
+- **Rechercher** (bouton loupe) : cartes et régions par titre, sans
+  accents ni casse (début de titre d'abord) ; sur une leçon, ses
+  références. La vue s'anime jusqu'au résultat (carte au zoom 1, région
+  entière), mis en évidence une seconde.
+- **Mesure** : test d'un grand tableau synthétique (2 000 cartes,
+  300 régions, 5 000 traits, 3 000 liens) : mise en page, tri par la vue
+  et regroupement en bien moins d'une seconde sur la machine de
+  développement (bornes larges dans le test pour rester stable).
+- Limites : pas de mesure d'images par seconde sur l'iPad dans les tests ;
+  les titres de loin ne s'évitent pas entre eux ; le plan ne montre pas
+  l'écriture.
