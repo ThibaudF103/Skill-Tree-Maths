@@ -16,6 +16,7 @@ import '../notes/ink_editor.dart' show inkColors;
 import '../trees/trees_page.dart';
 import 'board_canvas.dart';
 import 'board_focus.dart';
+import 'board_minimap.dart';
 import 'lesson_actions.dart';
 
 /// Vue « Tableau » : toute la hiérarchie sur une toile infinie, les nœuds en
@@ -53,7 +54,25 @@ enum BoardTool {
   lasso,
 }
 
-class _BoardPageState extends State<BoardPage> {
+class _BoardPageState extends State<BoardPage>
+    with SingleTickerProviderStateMixin {
+  // --- Plan réduit, recherche ---------------------------------------------
+
+  /// Plan réduit affiché (en haut à gauche, sous la barre des liens).
+  var _minimap = true;
+
+  /// Animation de la vue vers un résultat de recherche.
+  late final _move = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 450),
+  )..addListener(_onMoveTick);
+  Matrix4Tween? _moveTween;
+
+  /// Résultat mis en évidence un instant (carte ou région).
+  String? _flashItem;
+  String? _flashRegion;
+  Timer? _flashTimer;
+
   final _controller = TransformationController();
   StreamSubscription<BoardSnapshot>? _sub;
   List<KnowledgeNode>? _nodes;
@@ -296,6 +315,8 @@ class _BoardPageState extends State<BoardPage> {
     _notesSub?.cancel();
     _linksSub?.cancel();
     _linkDraft.dispose();
+    _move.dispose();
+    _flashTimer?.cancel();
     boardFocus.removeListener(_focusRequested);
     _liveStroke.dispose();
     _lasso.dispose();
@@ -478,6 +499,12 @@ class _BoardPageState extends State<BoardPage> {
   /// Vue changée par l'utilisateur : retenue après un court délai.
   void _onTransform() {
     if (_programmatic) return;
+    _scheduleSaveView();
+  }
+
+  /// Retient la vue après un court délai (déplacement par l'utilisateur, ou
+  /// saut voulu : plan réduit, recherche).
+  void _scheduleSaveView() {
     _saveView?.cancel();
     _saveView = Timer(const Duration(milliseconds: 800), () {
       final scene = _scene;
@@ -843,6 +870,21 @@ class _BoardPageState extends State<BoardPage> {
         : kind == PointerDeviceKind.invertedStylus
         ? _InkMode.erase
         : _InkMode.write;
+    // De trop loin, l'écriture n'est pas dessinée : ni gomme ni lasso sur
+    // ce qu'on ne voit pas (le stylet déplace alors la vue).
+    if (mode != _InkMode.write &&
+        !BoardLod.inkVisible(BoardLod.stepped(_scale))) {
+      final messenger = ScaffoldMessenger.of(context);
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Rapprochez-vous pour effacer ou entourer l\'écriture.',
+          ),
+        ),
+      );
+      return;
+    }
     setState(() {
       _ink = _InkGesture(
         pointer: event.pointer,
@@ -1124,6 +1166,98 @@ class _BoardPageState extends State<BoardPage> {
     );
   }
 
+  double get _scale => _controller.value.getMaxScaleOnAxis();
+
+  /// Vue de zoom [scale] centrée sur le point [p] du dessin.
+  Matrix4 _centered(Offset p, double scale) => Matrix4.identity()
+    ..translateByDouble(
+      _viewport.width / 2 - p.dx * scale,
+      _viewport.height / 2 - p.dy * scale,
+      0,
+      1,
+    )
+    ..scaleByDouble(scale, scale, scale, 1);
+
+  /// Anime la vue jusqu'à [target].
+  /// Anime la vue jusqu'à [target] ; faux si l'animation a été
+  /// interrompue (un doigt posé, une autre animation).
+  Future<bool> _animateTo(Matrix4 target) async {
+    _move.stop();
+    final tween = _moveTween = Matrix4Tween(
+      begin: _controller.value.clone(),
+      end: target,
+    );
+    try {
+      await _move.forward(from: 0).orCancel;
+    } on TickerCanceled {
+      return false;
+    } finally {
+      // Une animation suivante a pu prendre la place.
+      if (identical(_moveTween, tween)) _moveTween = null;
+    }
+    _scheduleSaveView();
+    return true;
+  }
+
+  void _onMoveTick() {
+    final tween = _moveTween;
+    if (tween == null) return;
+    _setView(tween.transform(Curves.easeInOut.transform(_move.value)));
+  }
+
+  /// « Rechercher » : cartes (et régions sur le tableau principal) par
+  /// titre ; la vue va au résultat, mis en évidence un instant.
+  Future<void> _search() async {
+    final scene = _scene;
+    if (scene == null) return;
+    final cards = {for (final c in scene.cards) c.item.id: c.item.title};
+    final regions = {for (final r in scene.regions) r.node.id: r.node.title};
+    final hit = await showDialog<BoardSearchHit>(
+      context: context,
+      builder: (context) => _SearchDialog(cards: cards, regions: regions),
+    );
+    if (hit == null || !mounted) return;
+    final current = _scene;
+    if (current == null || _viewport.isEmpty) return;
+    Rect? target;
+    if (hit.isRegion) {
+      target = current.regions
+          .where((r) => r.node.id == hit.id)
+          .firstOrNull
+          ?.rect;
+    } else {
+      target = current.cards
+          .where((c) => c.item.id == hit.id)
+          .firstOrNull
+          ?.rect;
+    }
+    if (target == null) return;
+    // Une carte : lisible ; une région : entière dans la vue.
+    final scale = hit.isRegion
+        ? math
+              .min(
+                _viewport.width * 0.9 / target.width,
+                _viewport.height * 0.9 / target.height,
+              )
+              .clamp(BoardPage.minScale, 1.0)
+        : 1.0;
+    final arrived = await _animateTo(_centered(target.center, scale));
+    if (!arrived || !mounted) return;
+    setState(() {
+      _flashItem = hit.isRegion ? null : hit.id;
+      _flashRegion = hit.isRegion ? hit.id : null;
+    });
+    _flashTimer?.cancel();
+    _flashTimer = Timer(const Duration(milliseconds: 1000), () {
+      if (mounted) {
+        setState(() {
+          _flashItem = null;
+          _flashRegion = null;
+        });
+      }
+    });
+  }
+
   /// Centre la vue sur la carte [itemId] du tableau affiché.
   void _centerOn(String itemId) {
     final card = _scene?.cards.where((c) => c.item.id == itemId).firstOrNull;
@@ -1183,6 +1317,8 @@ class _BoardPageState extends State<BoardPage> {
   }
 
   void _onPointerDown(PointerDownEvent event) {
+    // Un doigt posé arrête l'animation de la vue (il prend la main).
+    if (_move.isAnimating) _move.stop();
     _pointers.add(event.pointer);
     if (_pointers.length == 1) _suppressTap = false;
     if (_isTouch(event)) {
@@ -1878,7 +2014,8 @@ class _BoardPageState extends State<BoardPage> {
                         _selectedLink = link;
                       }),
                       onLongPressItem: _onLongPressItem,
-                      picked: {..._picked, ?_refSelected},
+                      picked: {..._picked, ?_refSelected, ?_flashItem},
+                      flashRegion: _flashRegion,
                     ),
                   ),
                 ),
@@ -1940,6 +2077,23 @@ class _BoardPageState extends State<BoardPage> {
               top: 16,
               child: SafeArea(child: _linkTypeBar()),
             ),
+            if (_minimap && !viewport.isEmpty)
+              Positioned(
+                left: 16,
+                top: 72,
+                child: SafeArea(
+                  child: BoardMinimap(
+                    scene: scene,
+                    controller: _controller,
+                    viewport: viewport,
+                    onJump: (p) {
+                      _move.stop();
+                      _setView(_centered(p, _scale));
+                      _scheduleSaveView();
+                    },
+                  ),
+                ),
+              ),
             if (_model != null) _modelPanel(scene),
             if (_selectedLink case final link?) _linkBar(link),
             if (_selected.isNotEmpty)
@@ -2045,11 +2199,32 @@ class _BoardPageState extends State<BoardPage> {
               right: 16,
               bottom: 16,
               child: SafeArea(
-                child: FloatingActionButton.extended(
-                  heroTag: null,
-                  onPressed: _fit,
-                  icon: const Icon(Icons.fit_screen),
-                  label: const Text('Recentrer'),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    FloatingActionButton.small(
+                      heroTag: null,
+                      tooltip: 'Rechercher une carte ou une région',
+                      onPressed: _search,
+                      child: const Icon(Icons.search),
+                    ),
+                    const SizedBox(height: 8),
+                    FloatingActionButton.small(
+                      heroTag: null,
+                      tooltip: _minimap
+                          ? 'Masquer le plan'
+                          : 'Afficher le plan',
+                      onPressed: () => setState(() => _minimap = !_minimap),
+                      child: Icon(_minimap ? Icons.map : Icons.map_outlined),
+                    ),
+                    const SizedBox(height: 8),
+                    FloatingActionButton.extended(
+                      heroTag: null,
+                      onPressed: _fit,
+                      icon: const Icon(Icons.fit_screen),
+                      label: const Text('Recentrer'),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -2175,4 +2350,87 @@ class _LegendPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_LegendPainter old) => old.type != type;
+}
+
+/// Recherche d'une carte ou d'une région par son titre.
+class _SearchDialog extends StatefulWidget {
+  const _SearchDialog({required this.cards, required this.regions});
+
+  final Map<String, String> cards;
+  final Map<String, String> regions;
+
+  @override
+  State<_SearchDialog> createState() => _SearchDialogState();
+}
+
+class _SearchDialogState extends State<_SearchDialog> {
+  final _query = TextEditingController();
+
+  @override
+  void dispose() {
+    _query.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hits = searchBoard(
+      _query.text,
+      cards: widget.cards,
+      regions: widget.regions,
+    );
+    return AlertDialog(
+      title: const Text('Rechercher sur le tableau'),
+      content: SizedBox(
+        width: 460,
+        height: 380,
+        child: Column(
+          children: [
+            TextField(
+              controller: _query,
+              autofocus: true,
+              decoration: const InputDecoration(
+                prefixIcon: Icon(Icons.search),
+                hintText: 'Titre d\'une carte ou d\'une région',
+                border: OutlineInputBorder(),
+              ),
+              onChanged: (_) => setState(() {}),
+              onSubmitted: (_) {
+                if (hits.isNotEmpty) Navigator.pop(context, hits.first);
+              },
+            ),
+            const SizedBox(height: 8),
+            Expanded(
+              child: ListView(
+                children: [
+                  for (final h in hits)
+                    ListTile(
+                      leading: Icon(
+                        h.isRegion
+                            ? Icons.crop_square
+                            : Icons.sticky_note_2_outlined,
+                      ),
+                      title: Text(h.title),
+                      subtitle: Text(h.isRegion ? 'Région' : 'Carte'),
+                      onTap: () => Navigator.pop(context, h),
+                    ),
+                  if (_query.text.trim().isNotEmpty && hits.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.all(16),
+                      child: Text('Aucun résultat.'),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Fermer'),
+        ),
+      ],
+    );
+  }
 }
