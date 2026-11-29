@@ -491,6 +491,9 @@ class VergerStore {
     final typed = await (_db.select(
       _db.itemLinks,
     )..where((l) => l.itemId.equals(id) | l.targetId.equals(id))).get();
+    final refs = await (_db.select(
+      _db.lessonRefs,
+    )..where((r) => r.itemId.equals(id))).get();
     final noteIds = [
       for (final n in await (_db.select(
         _db.notes,
@@ -534,6 +537,13 @@ class VergerStore {
         await _db.into(_db.prerequisites).insertOnConflictUpdate(edge);
       }
       await _insertLinks([for (final row in typed) _toLink2(row)]);
+      // Ses références dans les leçons encore là.
+      final lessonIds = {for (final l in await lessons()) l.id};
+      for (final row in refs) {
+        if (lessonIds.contains(row.lessonId)) {
+          await _db.into(_db.lessonRefs).insertOnConflictUpdate(row);
+        }
+      }
       final documents = {
         for (final d in await _db.select(_db.documents).get()) d.id,
       };
@@ -837,24 +847,50 @@ class VergerStore {
 
   // --- Écriture libre du tableau, connaissances écrites --------------------
 
-  Stream<List<BoardStroke>> watchBoardStrokes() => (_db.select(
-    _db.boardStrokes,
-  )..orderBy([(b) => OrderingTerm.asc(b.createdAt)])).watch().map(_toStrokes);
+  /// Écriture libre du tableau principal, ou du tableau de la leçon
+  /// [lessonId].
+  Stream<List<BoardStroke>> watchBoardStrokes({String? lessonId}) =>
+      _strokesQuery(lessonId).watch().map(_toStrokes);
 
-  Future<List<BoardStroke>> boardStrokes() async => _toStrokes(
-    await (_db.select(
-      _db.boardStrokes,
-    )..orderBy([(b) => OrderingTerm.asc(b.createdAt)])).get(),
+  /// Écriture du tableau principal, ou de la leçon [lessonId] ; [all] :
+  /// de tous les tableaux.
+  Future<List<BoardStroke>> boardStrokes({
+    String? lessonId,
+    bool all = false,
+  }) async => _toStrokes(
+    await (all
+            ? (_db.select(_db.boardStrokes)
+                ..orderBy([(b) => OrderingTerm.asc(b.createdAt)]))
+            : _strokesQuery(lessonId))
+        .get(),
   );
+
+  SimpleSelectStatement<$BoardStrokesTable, BoardStrokeRow> _strokesQuery(
+    String? lessonId,
+  ) => _db.select(_db.boardStrokes)
+    ..where(
+      (b) =>
+          lessonId == null ? b.lessonId.isNull() : b.lessonId.equals(lessonId),
+    )
+    ..orderBy([(b) => OrderingTerm.asc(b.createdAt)]);
 
   /// Ajoute un trait donné en coordonnées du tableau (même très étendu :
   /// écrit de loin). Un trait illisible ensuite (point non fini, épaisseur
   /// ou pression hors bornes) est refusé ([ArgumentError]).
-  Future<BoardStroke> addBoardStroke(InkStroke absolute) async {
+  /// [lessonId] : sur le tableau de cette leçon.
+  Future<BoardStroke> addBoardStroke(
+    InkStroke absolute, {
+    String? lessonId,
+  }) async {
     if (!InkDrawing.isValidStroke(absolute)) {
       throw ArgumentError('Trait du tableau illisible.');
     }
-    final stroke = BoardStroke.fromAbsolute(newId(), absolute, _now());
+    final stroke = BoardStroke.fromAbsolute(
+      newId(),
+      absolute,
+      _now(),
+      lessonId: lessonId,
+    );
     await _db.into(_db.boardStrokes).insert(_strokeRow(stroke));
     return stroke;
   }
@@ -890,6 +926,7 @@ class VergerStore {
         origin: BoardPoint(row.x, row.y),
         stroke: ink.strokes.single,
         createdAt: row.createdAt.toUtc(),
+        lessonId: row.lessonId,
       );
     } on FormatException {
       return null;
@@ -904,6 +941,7 @@ class VergerStore {
     y: b.origin.y,
     ink: jsonEncode(InkDrawing([b.stroke]).toJson()),
     createdAt: b.createdAt.toUtc(),
+    lessonId: b.lessonId,
   );
 
   /// Crée une connaissance dont la partie écrite est [body] et / ou [ink]
@@ -1385,6 +1423,240 @@ class VergerStore {
 
   static ResourceLink _toLink(ResourceLinkRow row) =>
       (documentId: row.documentId, nodeId: row.nodeId);
+
+  // --- Tableaux de leçon -----------------------------------------------------
+
+  Future<List<Lesson>> lessons() async =>
+      (await _lessonsQuery().get()).map(_toLesson).toList();
+
+  Stream<List<Lesson>> watchLessons() =>
+      _lessonsQuery().watch().map((rows) => rows.map(_toLesson).toList());
+
+  SimpleSelectStatement<$LessonsTable, LessonRow> _lessonsQuery() =>
+      _db.select(_db.lessons)..orderBy([
+        (l) => OrderingTerm.asc(l.sortIndex),
+        (l) => OrderingTerm.asc(l.createdAt),
+      ]);
+
+  Future<Lesson?> lesson(String id) async {
+    final row = await (_db.select(
+      _db.lessons,
+    )..where((l) => l.id.equals(id))).getSingleOrNull();
+    return row == null ? null : _toLesson(row);
+  }
+
+  /// Crée un tableau de leçon, après les autres.
+  Future<Lesson> createLesson(String title, {String? description}) =>
+      _db.transaction(() async {
+        final lesson = Lesson(
+          id: newId(),
+          title: title.trim(),
+          description: _blankToNull(description),
+          sortIndex: (await _db.select(_db.lessons).get()).length,
+          createdAt: _now(),
+        );
+        await _db.into(_db.lessons).insert(_lessonRow(lesson));
+        return lesson;
+      });
+
+  Future<void> renameLesson(String id, String title) =>
+      (_db.update(_db.lessons)..where((l) => l.id.equals(id))).write(
+        LessonsCompanion(title: Value(title.trim())),
+      );
+
+  Future<void> setLessonDescription(String id, String? description) =>
+      (_db.update(_db.lessons)..where((l) => l.id.equals(id))).write(
+        LessonsCompanion(description: Value(_blankToNull(description))),
+      );
+
+  /// Supprime un tableau de leçon avec ses références et son écriture (les
+  /// cartes, elles, restent) ; l'annulation remet tout.
+  Future<Deletion> deleteLesson(String id) => _db.transaction(() async {
+    final row = await (_db.select(
+      _db.lessons,
+    )..where((l) => l.id.equals(id))).getSingleOrNull();
+    final refs = await (_db.select(
+      _db.lessonRefs,
+    )..where((r) => r.lessonId.equals(id))).get();
+    final strokes = await (_db.select(
+      _db.boardStrokes,
+    )..where((b) => b.lessonId.equals(id))).get();
+    await (_db.delete(_db.lessons)..where((l) => l.id.equals(id))).go();
+    return Deletion._(() async {
+      if (row == null) return;
+      if (await lesson(id) != null) {
+        throw StateError('Cette leçon est déjà revenue.');
+      }
+      await _db.into(_db.lessons).insert(row);
+      for (final r in refs) {
+        if (await item(r.itemId) != null) {
+          await _db.into(_db.lessonRefs).insert(r);
+        }
+      }
+      for (final b in strokes) {
+        await _db.into(_db.boardStrokes).insertOnConflictUpdate(b);
+      }
+    });
+  });
+
+  /// Références du tableau de la leçon [lessonId].
+  Future<List<LessonRef>> lessonRefs(String lessonId) async =>
+      (await _refsQuery(lessonId).get()).map(_toRef).toList();
+
+  Stream<List<LessonRef>> watchLessonRefs(String lessonId) =>
+      _refsQuery(lessonId).watch().map((rows) => rows.map(_toRef).toList());
+
+  SimpleSelectStatement<$LessonRefsTable, LessonRefRow> _refsQuery(
+    String lessonId,
+  ) => _db.select(_db.lessonRefs)..where((r) => r.lessonId.equals(lessonId));
+
+  /// Leçons où figure la carte [itemId], à chaque changement.
+  Stream<List<Lesson>> watchLessonsOf(String itemId) => _db
+      .customSelect('SELECT 1', readsFrom: {_db.lessons, _db.lessonRefs})
+      .watch()
+      .asyncMap((_) => lessonsOf(itemId));
+
+  Future<List<Lesson>> lessonsOf(String itemId) async {
+    final ids = {
+      for (final r in await (_db.select(
+        _db.lessonRefs,
+      )..where((r) => r.itemId.equals(itemId))).get())
+        r.lessonId,
+    };
+    return [
+      for (final l in await lessons())
+        if (ids.contains(l.id)) l,
+    ];
+  }
+
+  /// Pose des références aux cartes [itemIds] sur le tableau de la leçon
+  /// (celles déjà présentes ne bougent pas) : en [at] (puis à côté), ou en
+  /// rangées sous les références existantes. Renvoie les références
+  /// ajoutées.
+  Future<List<LessonRef>> addLessonRefs(
+    String lessonId,
+    Iterable<String> itemIds, {
+    BoardPoint? at,
+    BoardLayoutConfig config = const BoardLayoutConfig(),
+  }) => _db.transaction(() async {
+    if (await lesson(lessonId) == null) throw StateError(_vanished);
+    final existing = await lessonRefs(lessonId);
+    final present = {for (final r in existing) r.itemId};
+    final items = <KnowledgeItem>[];
+    for (final id in itemIds.toSet()) {
+      if (present.contains(id)) continue;
+      final it = await item(id);
+      if (it != null) items.add(it);
+    }
+    if (items.isEmpty) return const <LessonRef>[];
+    final sizes = {for (final i in await allItems()) i.id: i.boardSize};
+    final taken = [
+      for (final r in existing)
+        BoardRect.at(
+          r.position,
+          sizes[r.itemId]?.width ?? config.cardWidth,
+          sizes[r.itemId]?.height ?? config.cardHeight,
+        ),
+    ];
+    final spots = at != null
+        ? placeLessonRefs(
+            const [],
+            items.length,
+            left: at.x,
+            top: at.y,
+            cardWidth: BoardLayoutConfig.maxCardWidth,
+            cardHeight: config.cardHeight,
+          )
+        : placeLessonRefs(
+            taken,
+            items.length,
+            cardWidth: BoardLayoutConfig.maxCardWidth,
+          );
+    final added = [
+      for (final (k, it) in items.indexed)
+        LessonRef(lessonId: lessonId, itemId: it.id, position: spots[k]),
+    ];
+    for (final r in added) {
+      await _db.into(_db.lessonRefs).insert(_refRow(r));
+    }
+    return added;
+  });
+
+  /// Déplace une référence ; renvoie sa position d'avant (`null` si elle
+  /// n'existe pas).
+  Future<BoardPoint?> moveLessonRef(
+    String lessonId,
+    String itemId,
+    BoardPoint position,
+  ) => _db.transaction(() async {
+    final row = await _refRow2(lessonId, itemId);
+    if (row == null) return null;
+    await (_db.update(_db.lessonRefs)
+          ..where((r) => r.lessonId.equals(lessonId) & r.itemId.equals(itemId)))
+        .write(LessonRefsCompanion(x: Value(position.x), y: Value(position.y)));
+    return BoardPoint(row.x, row.y);
+  });
+
+  /// Annotation libre d'une référence (`null` ou vide : aucune).
+  Future<void> setLessonRefNote(String lessonId, String itemId, String? note) =>
+      (_db.update(_db.lessonRefs)..where(
+            (r) => r.lessonId.equals(lessonId) & r.itemId.equals(itemId),
+          ))
+          .write(LessonRefsCompanion(note: Value(_blankToNull(note))));
+
+  /// Retire une référence (la carte reste) ; l'annulation la remet.
+  Future<Deletion> removeLessonRef(String lessonId, String itemId) =>
+      _db.transaction(() async {
+        final row = await _refRow2(lessonId, itemId);
+        await (_db.delete(_db.lessonRefs)..where(
+              (r) => r.lessonId.equals(lessonId) & r.itemId.equals(itemId),
+            ))
+            .go();
+        return Deletion._(() async {
+          if (row == null) return;
+          if (await lesson(lessonId) == null || await item(itemId) == null) {
+            throw StateError('La leçon ou la carte a été supprimée.');
+          }
+          await _db.into(_db.lessonRefs).insertOnConflictUpdate(row);
+        });
+      });
+
+  Future<LessonRefRow?> _refRow2(String lessonId, String itemId) =>
+      (_db.select(_db.lessonRefs)..where(
+            (r) => r.lessonId.equals(lessonId) & r.itemId.equals(itemId),
+          ))
+          .getSingleOrNull();
+
+  static Lesson _toLesson(LessonRow row) => Lesson(
+    id: row.id,
+    title: row.title,
+    description: row.description,
+    sortIndex: row.sortIndex,
+    createdAt: row.createdAt.toUtc(),
+  );
+
+  static LessonRow _lessonRow(Lesson l) => LessonRow(
+    id: l.id,
+    title: l.title,
+    description: l.description,
+    sortIndex: l.sortIndex,
+    createdAt: l.createdAt.toUtc(),
+  );
+
+  static LessonRef _toRef(LessonRefRow row) => LessonRef(
+    lessonId: row.lessonId,
+    itemId: row.itemId,
+    position: BoardPoint(row.x, row.y),
+    note: row.note,
+  );
+
+  static LessonRefRow _refRow(LessonRef r) => LessonRefRow(
+    lessonId: r.lessonId,
+    itemId: r.itemId,
+    x: r.position.x,
+    y: r.position.y,
+    note: r.note,
+  );
 
   // --- Liens typés et cartes modèles ---------------------------------------
 
@@ -1874,7 +2146,11 @@ class VergerStore {
       notes: (await _notesQuery().get()).map(_toNote).toList(),
       resourceLinks: await resourceLinks(),
       prerequisites: await prerequisites(),
-      boardStrokes: await boardStrokes(),
+      boardStrokes: await boardStrokes(all: true),
+      lessons: await lessons(),
+      lessonRefs: [
+        for (final row in await _db.select(_db.lessonRefs).get()) _toRef(row),
+      ],
       links: await _typedLinks(),
     );
   }
@@ -1886,6 +2162,8 @@ class VergerStore {
         archive.validate();
         await _db.delete(_db.reviewLogs).go();
         await _db.delete(_db.boardStrokes).go();
+        await _db.delete(_db.lessonRefs).go();
+        await _db.delete(_db.lessons).go();
         await _db.delete(_db.itemLinks).go();
         await _db.delete(_db.prerequisites).go();
         await _db.delete(_db.resourceLinks).go();
@@ -1946,6 +2224,12 @@ class VergerStore {
         await _insertPrerequisites(archive.prerequisites);
         await _insertLinks(archive.links);
         await _dropOrphanCaseOf();
+        for (final l in archive.lessons) {
+          await _db.into(_db.lessons).insert(_lessonRow(l));
+        }
+        for (final r in archive.lessonRefs) {
+          await _db.into(_db.lessonRefs).insert(_refRow(r));
+        }
         for (final stroke in archive.boardStrokes) {
           await _db.into(_db.boardStrokes).insert(_strokeRow(stroke));
         }

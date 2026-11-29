@@ -418,4 +418,44 @@ void main() {
       await store.close();
     },
   );
+
+  test('v13 → v14 : écriture conservée (tableau principal), leçons '
+      'disponibles', () async {
+    final schema = await verifier.schemaAt(13);
+    final db = schema.rawDatabase;
+    db.execute(
+      "INSERT INTO nodes (id, parent_id, title, sort_index, curriculum_key, "
+      "origin, created_at) VALUES ('t', NULL, 'Ondes', 0, NULL, 'user', "
+      "'2026-03-02T09:00:00.000Z')",
+    );
+    db.execute(
+      "INSERT INTO items (id, node_id, kind, title, body, level, sort_index, "
+      "suspended, created_at, updated_at, phase, step, stability, difficulty, "
+      "due, last_review, reps, lapses, auto_exercise) VALUES ('i', 't', "
+      "'definition', 'Célérité', NULL, NULL, 0, 0, '2026-03-02T09:00:00.000Z', "
+      "'2026-03-02T09:00:00.000Z', 'newItem', NULL, NULL, NULL, NULL, NULL, "
+      "0, 0, NULL)",
+    );
+    final ink = jsonEncode(
+      const InkDrawing([
+        InkStroke(
+          points: [(x: 0, y: 0, pressure: 0.5), (x: 9, y: 9, pressure: 0.5)],
+          color: 0xFF000000,
+          width: 2,
+        ),
+      ]).toJson(),
+    );
+    db.execute(
+      "INSERT INTO board_strokes (id, x, y, ink, created_at) VALUES "
+      "('s', 10, 20, '$ink', '2026-03-02T09:00:00.000Z')",
+    );
+
+    final store = VergerStore(VergerDatabase(schema.newConnection()));
+    expect(await store.boardStrokes(), hasLength(1));
+    expect(await store.lessons(), isEmpty);
+    final lp = await store.createLesson('LP 12');
+    await store.addLessonRefs(lp.id, ['i']);
+    expect(await store.lessonRefs(lp.id), hasLength(1));
+    await store.close();
+  });
 }

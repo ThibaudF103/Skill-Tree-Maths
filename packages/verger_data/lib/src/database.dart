@@ -262,8 +262,42 @@ class BoardStrokes extends Table {
   TextColumn get ink => text()();
   DateTimeColumn get createdAt => dateTime()();
 
+  /// Tableau de leçon du trait (v14) ; nul : tableau principal.
+  TextColumn get lessonId =>
+      text().nullable().references(Lessons, #id, onDelete: KeyAction.cascade)();
+
   @override
   Set<Column> get primaryKey => {id};
+}
+
+/// Tableaux de leçon (v14) : ils ne contiennent que des références.
+@DataClassName('LessonRow')
+class Lessons extends Table {
+  TextColumn get id => text()();
+  TextColumn get title => text()();
+  TextColumn get description => text().nullable()();
+  IntColumn get sortIndex => integer()();
+  DateTimeColumn get createdAt => dateTime()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// Références des cartes sur les tableaux de leçon (v14) : position
+/// propre au tableau, annotation libre. La carte reste à sa place.
+@DataClassName('LessonRefRow')
+@TableIndex(name: 'lesson_refs_item', columns: {#itemId})
+class LessonRefs extends Table {
+  TextColumn get lessonId =>
+      text().references(Lessons, #id, onDelete: KeyAction.cascade)();
+  TextColumn get itemId =>
+      text().references(Items, #id, onDelete: KeyAction.cascade)();
+  RealColumn get x => real()();
+  RealColumn get y => real()();
+  TextColumn get note => text().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {lessonId, itemId};
 }
 
 /// Réglages clé → valeur JSON.
@@ -290,13 +324,15 @@ class Settings extends Table {
     Prerequisites,
     BoardStrokes,
     ItemLinks,
+    Lessons,
+    LessonRefs,
   ],
 )
 class VergerDatabase extends _$VergerDatabase {
   VergerDatabase(super.executor);
 
   @override
-  int get schemaVersion => 13;
+  int get schemaVersion => 14;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -402,6 +438,13 @@ class VergerDatabase extends _$VergerDatabase {
         await m.addColumn(schema.items, schema.items.isModel);
         await m.createTable(schema.itemLinks);
         await m.createIndex(schema.itemLinksTarget);
+      },
+      from13To14: (m, schema) async {
+        // v14 : tableaux de leçon, références, écriture d'une leçon.
+        await m.createTable(schema.lessons);
+        await m.createTable(schema.lessonRefs);
+        await m.createIndex(schema.lessonRefsItem);
+        await m.addColumn(schema.boardStrokes, schema.boardStrokes.lessonId);
       },
     ),
     beforeOpen: (details) async {
