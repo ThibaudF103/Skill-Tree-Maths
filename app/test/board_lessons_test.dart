@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:verger/features/items/item_detail_page.dart';
@@ -217,6 +218,100 @@ void main() {
       await tester.runAsync(() => store.lessonRefs(lessons.single.id)),
       hasLength(1),
     );
+    await unmountTestApp(tester);
+  });
+
+  Future<void> penStroke(WidgetTester tester, List<Offset> points) async {
+    final gesture = await tester.startGesture(
+      points.first,
+      kind: PointerDeviceKind.stylus,
+    );
+    await tester.pump();
+    for (final p in points.skip(1)) {
+      await gesture.moveTo(p);
+      await tester.pump();
+    }
+    await gesture.up();
+    await settle(tester);
+  }
+
+  testWidgets('écrire sur une leçon puis créer une connaissance : référencée '
+      'sur la leçon, rien ne bouge sur le tableau principal', (tester) async {
+    final store = await pumpTestApp(tester, seed: seed());
+    await openBoard(tester);
+    final regionsBefore = {
+      for (final n in (await tester.runAsync(store.allNodes))!) n.id: n.board,
+    };
+    await switchTo(tester, 'LP 12 : Ondes acoustiques');
+    await tester.tap(find.text('Édition'));
+    await settle(tester);
+    await tester.tap(find.text('Écrire'));
+    await settle(tester);
+    final rail = tester.getRect(find.byType(NavigationRail));
+    final start = Offset(rail.right + 300, 400);
+    await penStroke(tester, [start, start + const Offset(60, 20)]);
+    final id = await lessonId(tester, store);
+    expect(
+      await tester.runAsync(() => store.boardStrokes(lessonId: id)),
+      hasLength(1),
+    );
+    await tester.tap(find.text('Lasso'));
+    await settle(tester);
+    await penStroke(tester, [
+      start + const Offset(-20, -20),
+      start + const Offset(90, -20),
+      start + const Offset(90, 50),
+      start + const Offset(-20, 50),
+      start + const Offset(-20, -19),
+    ]);
+    await tester.tap(find.text('Créer une connaissance'));
+    await settle(tester);
+    expect(find.text('Dans « Non classées »'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'Écrite sur la leçon');
+    await tester.tap(find.text('Créer'));
+    await settle(tester);
+
+    final item = (await tester.runAsync(
+      store.allItems,
+    ))!.firstWhere((i) => i.title == 'Écrite sur la leçon');
+    expect(item.nodeId, KnowledgeNode.unsortedId);
+    final refs = (await tester.runAsync(() => store.lessonRefs(id)))!;
+    expect(refs.single.itemId, item.id);
+    expect(
+      await tester.runAsync(() => store.boardStrokes(lessonId: id)),
+      isEmpty,
+    );
+    // Les régions du tableau principal n'ont pas bougé.
+    for (final n in (await tester.runAsync(store.allNodes))!) {
+      if (regionsBefore.containsKey(n.id)) {
+        expect(n.board, regionsBefore[n.id], reason: n.title);
+      }
+    }
+    expect(find.text('Écrite sur la leçon'), findsOneWidget);
+    await unmountTestApp(tester);
+  });
+
+  testWidgets('édition : un appui long choisit la carte sans la déplacer', (
+    tester,
+  ) async {
+    final store = await pumpTestApp(tester, seed: seed());
+    await openBoard(tester);
+    await tester.tap(find.text('Édition'));
+    await settle(tester);
+    final before = await itemNamed(tester, store, 'Effet Doppler');
+    final card = tester.getCenter(find.text('Effet Doppler'));
+    final gesture = await tester.startGesture(card);
+    await tester.pump(const Duration(milliseconds: 700));
+    for (var i = 1; i <= 5; i++) {
+      await gesture.moveTo(card + Offset(30.0 * i, 20.0 * i));
+      await tester.pump();
+    }
+    await gesture.up();
+    await settle(tester);
+    expect(find.text('Ajouter à une leçon… (1)'), findsOneWidget);
+    final after = await itemNamed(tester, store, 'Effet Doppler');
+    expect(after.boardPosition, before.boardPosition);
+    expect(find.text('Carte déplacée'), findsNothing);
     await unmountTestApp(tester);
   });
 }

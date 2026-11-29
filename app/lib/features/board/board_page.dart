@@ -954,7 +954,8 @@ class _BoardPageState extends State<BoardPage> {
             content: const Text('Écriture effacée'),
             action: SnackBarAction(
               label: 'Annuler',
-              onPressed: () => store.undoDeletion(deletion),
+              onPressed: () =>
+                  _undo(store, messenger, () => store.undoDeletion(deletion)),
             ),
           ),
         );
@@ -997,7 +998,8 @@ class _BoardPageState extends State<BoardPage> {
         content: const Text('Écriture effacée'),
         action: SnackBarAction(
           label: 'Annuler',
-          onPressed: () => store.undoDeletion(deletion),
+          onPressed: () =>
+              _undo(store, messenger, () => store.undoDeletion(deletion)),
         ),
       ),
     );
@@ -1038,8 +1040,13 @@ class _BoardPageState extends State<BoardPage> {
       area.x + area.width / 2,
       area.y + area.height / 2,
     );
-    final target =
-        BoardEditor(nodes, items).regionAt(center) ?? KnowledgeNode.unsortedId;
+    // Sur une leçon, pas de région : « Non classées » (modifiable), et la
+    // carte est référencée sur la leçon à la place des traits.
+    final lessonId = _lessonId;
+    final target = lessonId != null
+        ? KnowledgeNode.unsortedId
+        : BoardEditor(nodes, items).regionAt(center) ??
+              KnowledgeNode.unsortedId;
     final ink = InkDrawing([
       for (final s in chosen) s.absolute,
     ]).normalized(margin: 12);
@@ -1057,7 +1064,9 @@ class _BoardPageState extends State<BoardPage> {
     if (choice == null || !mounted) return;
     // À la place des traits, si la branche est celle sous la sélection.
     final placement =
-        choice.nodeId == target && target != KnowledgeNode.unsortedId
+        lessonId == null &&
+            choice.nodeId == target &&
+            target != KnowledgeNode.unsortedId
         ? BoardEditor(
             _nodes ?? nodes,
             _items ?? items,
@@ -1072,6 +1081,9 @@ class _BoardPageState extends State<BoardPage> {
         placement: placement,
         boardSize: size,
         consumedStrokes: [for (final s in chosen) s.id],
+        lessonRef: lessonId == null
+            ? null
+            : (lessonId: lessonId, at: area.topLeft),
       );
       if (!mounted) return;
       setState(() => _selected = const {});
@@ -1425,6 +1437,14 @@ class _BoardPageState extends State<BoardPage> {
   /// Appui long : sur le tableau principal, choisir des cartes pour une
   /// leçon ; sur une leçon, les actions d'une référence.
   void _onLongPressItem(KnowledgeItem item) {
+    // Un glissé déjà commencé l'emporte ; sinon l'appui long gagne : la
+    // carte ne bougera pas si le doigt glisse ensuite.
+    final g = _gesture;
+    if (g != null) {
+      if (g.active) return;
+      _cancelGesture();
+    }
+    _suppressTap = true;
     setState(() {
       if (_lessonId != null) {
         _refSelected = item.id;
@@ -1937,14 +1957,13 @@ class _BoardPageState extends State<BoardPage> {
                         child: Wrap(
                           spacing: 8,
                           children: [
-                            if (_lessonId == null)
-                              FilledButton.icon(
-                                onPressed: _creating
-                                    ? null
-                                    : _createFromSelection,
-                                icon: const Icon(Icons.add_card),
-                                label: const Text('Créer une connaissance'),
-                              ),
+                            FilledButton.icon(
+                              onPressed: _creating
+                                  ? null
+                                  : _createFromSelection,
+                              icon: const Icon(Icons.add_card),
+                              label: const Text('Créer une connaissance'),
+                            ),
                             OutlinedButton.icon(
                               onPressed: _creating ? null : _eraseSelection,
                               icon: const Icon(Icons.delete_outline),
@@ -1968,15 +1987,18 @@ class _BoardPageState extends State<BoardPage> {
               right: 0,
               child: SafeArea(child: Center(child: _boardSwitcher())),
             ),
+            // Le message ne prend pas les touchers : on écrit dessous.
             if (_lessonId != null && _refs.isEmpty)
-              const Center(
-                child: Padding(
-                  padding: EdgeInsets.all(48),
-                  child: Text(
-                    'Aucune carte dans cette leçon. Ajoutez-en depuis le '
-                    'tableau principal (appui long sur des cartes), depuis '
-                    'leur fiche, ou « Ajouter une carte… ».',
-                    textAlign: TextAlign.center,
+              const IgnorePointer(
+                child: Center(
+                  child: Padding(
+                    padding: EdgeInsets.all(48),
+                    child: Text(
+                      'Aucune carte dans cette leçon. Ajoutez-en depuis le '
+                      'tableau principal (appui long sur des cartes), depuis '
+                      'leur fiche, ou « Ajouter une carte… ».',
+                      textAlign: TextAlign.center,
+                    ),
                   ),
                 ),
               ),
