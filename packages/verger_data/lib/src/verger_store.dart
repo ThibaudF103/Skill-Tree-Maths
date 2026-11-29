@@ -574,7 +574,9 @@ class VergerStore {
   /// [generation] : nombre de modifications du tableau (gestes,
   /// annulations) déjà reflétées par l'instantané.
   Stream<BoardSnapshot> watchBoard() => _db
-      .customSelect('SELECT 1', readsFrom: {_db.nodes, _db.items})
+      // Requête propre à ce flux : drift partage les flux de même SQL, et
+      // celui-ci ne doit suivre que ses tables.
+      .customSelect('SELECT 1 AS board', readsFrom: {_db.nodes, _db.items})
       .watch()
       .asyncMap(
         (_) => _db.transaction(
@@ -1512,7 +1514,10 @@ class VergerStore {
 
   /// Leçons où figure la carte [itemId], à chaque changement.
   Stream<List<Lesson>> watchLessonsOf(String itemId) => _db
-      .customSelect('SELECT 1', readsFrom: {_db.lessons, _db.lessonRefs})
+      .customSelect(
+        'SELECT 1 AS lessons_of_item',
+        readsFrom: {_db.lessons, _db.lessonRefs},
+      )
       .watch()
       .asyncMap((_) => lessonsOf(itemId));
 
@@ -1723,7 +1728,10 @@ class VergerStore {
 
   /// [links], à chaque changement des prérequis ou des liens.
   Stream<List<ItemLink>> watchLinks() => _db
-      .customSelect('SELECT 1', readsFrom: {_db.prerequisites, _db.itemLinks})
+      .customSelect(
+        'SELECT 1 AS links',
+        readsFrom: {_db.prerequisites, _db.itemLinks},
+      )
       .watch()
       .asyncMap((_) => links());
 

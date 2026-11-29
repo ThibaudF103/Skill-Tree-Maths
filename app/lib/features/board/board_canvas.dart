@@ -63,10 +63,15 @@ class SceneCard {
     required this.mastery,
     required this.color,
     this.ink,
+    this.isReference = false,
   });
 
   final KnowledgeItem item;
   final Rect rect;
+
+  /// Référence sur un tableau de leçon (la carte vit dans sa région du
+  /// tableau principal).
+  final bool isReference;
 
   /// Partie écrite à la main (montrée de près), s'il y en a une.
   final InkDrawing? ink;
@@ -115,6 +120,7 @@ class BoardScene {
     double Function(KnowledgeItem item)? mastery,
     Map<String, InkDrawing> writtenInk = const {},
     List<BoardStroke> strokes = const [],
+    bool references = false,
   }) {
     final byId = {for (final n in nodes) n.id: n};
     final roots =
@@ -156,6 +162,11 @@ class BoardScene {
     Rect local(BoardRect r) =>
         Rect.fromLTWH(r.x - origin.dx, r.y - origin.dy, r.width, r.height);
 
+    // Couleur de l'arbre de chaque nœud (une référence sur un tableau de
+    // leçon prend celle de l'arbre de sa carte).
+    for (final n in nodes) {
+      depthOf(n);
+    }
     final regions = [
       for (final n in nodes)
         if (layout.regions[n.id] case final r?)
@@ -181,6 +192,7 @@ class BoardScene {
             mastery: mastery?.call(i) ?? 0,
             color: colorOf[i.nodeId]!,
             ink: writtenInk[i.id],
+            isReference: references,
           ),
     ];
     return BoardScene._(
@@ -344,7 +356,16 @@ class BoardCanvas extends StatefulWidget {
     this.linkDraft,
     this.onConnectorDown,
     this.onArrowTap,
+    this.onLongPressItem,
+    this.picked = const {},
   });
+
+  /// Appui long sur une carte (sélection pour une leçon, actions d'une
+  /// référence).
+  final ValueChanged<KnowledgeItem>? onLongPressItem;
+
+  /// Cartes choisies (mises en évidence).
+  final Set<String> picked;
 
   /// Liens entre cartes (prérequis compris), dessinés en flèches.
   final List<ItemLink> links;
@@ -618,10 +639,15 @@ class _BoardCanvasState extends State<BoardCanvas> {
                       card: c,
                       latex: view.detail == BoardDetail.near,
                       lifted: c.item.id == movingCard,
-                      emphasized: highlighted?.contains(c.item.id) ?? false,
+                      emphasized:
+                          (highlighted?.contains(c.item.id) ?? false) ||
+                          widget.picked.contains(c.item.id),
                       onTap: widget.onOpenItem == null
                           ? null
                           : () => widget.onOpenItem!(c.item),
+                      onLongPress: widget.onLongPressItem == null
+                          ? null
+                          : () => widget.onLongPressItem!(c.item),
                     ),
                   ),
                 ),
@@ -995,9 +1021,11 @@ class BoardCard extends StatelessWidget {
     this.lifted = false,
     this.emphasized = false,
     this.onTap,
+    this.onLongPress,
   });
 
   final SceneCard card;
+  final VoidCallback? onLongPress;
 
   /// Mise en évidence (un modèle sélectionné et ses cas).
   final bool emphasized;
@@ -1059,8 +1087,9 @@ class BoardCard extends StatelessWidget {
     final style = theme.textTheme.bodyMedium!.copyWith(height: 1.25);
     // Volontairement léger (pas de Material ni d'ombre portée) : des
     // centaines de cartes peuvent être construites à la fois.
-    return GestureDetector(
+    final box = GestureDetector(
       onTap: onTap,
+      onLongPress: onLongPress,
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: cardColor(card, scheme),
@@ -1123,6 +1152,29 @@ class BoardCard extends StatelessWidget {
                 ),
         ),
       ),
+    );
+    if (!card.isReference) return box;
+    // Référence (tableau de leçon) : un repère dans le coin.
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Positioned.fill(child: box),
+        Positioned(
+          right: -6,
+          top: -6,
+          child: IgnorePointer(
+            child: Container(
+              key: const ValueKey('reference marker'),
+              padding: const EdgeInsets.all(3),
+              decoration: BoxDecoration(
+                color: scheme.primary,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(Icons.link, size: 14, color: scheme.onPrimary),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

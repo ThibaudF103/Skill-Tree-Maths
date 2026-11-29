@@ -7,13 +7,16 @@ import 'package:verger_core/verger_core.dart';
 import 'package:verger_data/verger_data.dart';
 
 import '../../app/app_scope.dart';
+import '../../ui/dialogs.dart';
 import '../../ui/graph_viewer.dart';
+import '../documents/pickers.dart';
 import '../items/item_detail_page.dart';
 import '../items/written_item_dialog.dart';
 import '../notes/ink_editor.dart' show inkColors;
 import '../trees/trees_page.dart';
 import 'board_canvas.dart';
 import 'board_focus.dart';
+import 'lesson_actions.dart';
 
 /// Vue « Tableau » : toute la hiérarchie sur une toile infinie, les nœuds en
 /// régions imbriquées et les connaissances en cartes (voir docs/TABLEAU.md).
@@ -126,6 +129,32 @@ class _BoardPageState extends State<BoardPage> {
   /// Traits gommés, cachés en attendant leur retrait de la base.
   final _erased = <String>{};
 
+  // --- Tableaux de leçon --------------------------------------------------------
+
+  StreamSubscription<List<Lesson>>? _lessonsSub;
+  List<Lesson> _lessons = const [];
+
+  /// Tableau de leçon affiché ; `null` : le tableau principal.
+  String? _lessonId;
+  StreamSubscription<List<LessonRef>>? _refsSub;
+  List<LessonRef> _refs = const [];
+
+  /// Cartes choisies sur le tableau principal (appui long), à ajouter à
+  /// une leçon.
+  Set<String> _picked = const {};
+
+  /// Référence choisie sur un tableau de leçon (appui long).
+  String? _refSelected;
+
+  /// Un déplacement de référence vient d'être enregistré : l'aperçu reste
+  /// jusqu'à la relecture des références.
+  var _awaitingRefs = false;
+
+  /// Tout cadrer au prochain affichage (changement de tableau).
+  var _fitNext = false;
+
+  Lesson? get _lesson => _lessons.where((l) => l.id == _lessonId).firstOrNull;
+
   // --- Liens et modèles ------------------------------------------------------
 
   StreamSubscription<List<ItemLink>>? _linksSub;
@@ -158,17 +187,14 @@ class _BoardPageState extends State<BoardPage> {
       _generation = board.generation;
       _rebuild();
     });
-    _strokesSub = store.watchBoardStrokes().listen((strokes) {
-      final ids = {for (final s in strokes) s.id};
-      _strokes = strokes;
-      _erased.retainAll(ids);
-      final pending = _pendingLive;
-      if (pending != null && ids.contains(pending.id)) {
-        _pendingLive = null;
-        _clearLive(pending.live);
+    _watchStrokes();
+    _lessonsSub = store.watchLessons().listen((lessons) {
+      if (!mounted) return;
+      setState(() => _lessons = lessons);
+      // Leçon supprimée : retour au tableau principal.
+      if (_lessonId != null && !lessons.any((l) => l.id == _lessonId)) {
+        _switchBoard(null);
       }
-      _selected = _selected.intersection(ids);
-      _rebuild();
     });
     _linksSub = store.watchLinks().listen((links) {
       if (!mounted) return;
@@ -203,9 +229,69 @@ class _BoardPageState extends State<BoardPage> {
     _controller.addListener(_onTransform);
   }
 
+  /// Écriture du tableau affiché (principal ou leçon).
+  void _watchStrokes() {
+    _strokesSub?.cancel();
+    _strokes = const [];
+    _strokesSub = AppScope.of(context).store
+        .watchBoardStrokes(lessonId: _lessonId)
+        .listen((strokes) {
+          final ids = {for (final s in strokes) s.id};
+          _strokes = strokes;
+          _erased.retainAll(ids);
+          final pending = _pendingLive;
+          if (pending != null && ids.contains(pending.id)) {
+            _pendingLive = null;
+            _clearLive(pending.live);
+          }
+          _selected = _selected.intersection(ids);
+          _rebuild();
+        });
+  }
+
+  /// Passe au tableau principal ([lessonId] `null`) ou à celui d'une leçon.
+  void _switchBoard(String? lessonId) {
+    if (!mounted) return;
+    _cancelGesture();
+    _cancelInk();
+    _cancelLink();
+    _refsSub?.cancel();
+    _refsSub = null;
+    setState(() {
+      _lessonId = lessonId;
+      _refs = const [];
+      _picked = const {};
+      _refSelected = null;
+      _selected = const {};
+      _model = null;
+      _selectedLink = null;
+      _fitNext = true;
+    });
+    if (lessonId != null) {
+      _refsSub = AppScope.of(context).store.watchLessonRefs(lessonId).listen((
+        refs,
+      ) {
+        _refs = refs;
+        if (_refSelected != null &&
+            !refs.any((r) => r.itemId == _refSelected)) {
+          _refSelected = null;
+        }
+        if (_awaitingRefs) {
+          _awaitingRefs = false;
+          _drag = null;
+        }
+        _rebuild();
+      });
+    }
+    _watchStrokes();
+    _rebuild();
+  }
+
   @override
   void dispose() {
     _sub?.cancel();
+    _lessonsSub?.cancel();
+    _refsSub?.cancel();
     _strokesSub?.cancel();
     _notesSub?.cancel();
     _linksSub?.cancel();
@@ -225,19 +311,40 @@ class _BoardPageState extends State<BoardPage> {
     final scope = AppScope.of(context);
     final layout = layoutBoard(nodes, items);
     final now = DateTime.now();
-    final scene = BoardScene.build(
-      nodes: nodes,
-      items: items,
-      layout: layout,
-      mastery: (item) => item.scheduling.isNew
-          ? 0
-          : scope.mastery.of(
-              item.scheduling,
-              scope.scheduler.retrievability(item.scheduling, now),
+    double mastery(KnowledgeItem item) => item.scheduling.isNew
+        ? 0
+        : scope.mastery.of(
+            item.scheduling,
+            scope.scheduler.retrievability(item.scheduling, now),
+          );
+    // Tableau de leçon : seulement des références, à leurs positions
+    // propres ; la mise en page du tableau principal continue d'être
+    // enregistrée.
+    final lessonId = _lessonId;
+    final byId = {for (final i in items) i.id: i};
+    final scene = lessonId == null
+        ? BoardScene.build(
+            nodes: nodes,
+            items: items,
+            layout: layout,
+            mastery: mastery,
+            writtenInk: _writtenInk,
+            strokes: _strokes,
+          )
+        : BoardScene.build(
+            nodes: nodes,
+            items: [for (final r in _refs) ?byId[r.itemId]],
+            layout: BoardLayout(
+              regions: const {},
+              cards: {for (final r in _refs) r.itemId: r.position},
+              changedRegions: const {},
+              changedCards: const {},
             ),
-      writtenInk: _writtenInk,
-      strokes: _strokes,
-    );
+            mastery: mastery,
+            writtenInk: _writtenInk,
+            strokes: _strokes,
+            references: true,
+          );
     final previous = _scene;
     setState(() {
       _scene = scene;
@@ -266,6 +373,12 @@ class _BoardPageState extends State<BoardPage> {
     }
     _applyInitialView();
     _focusRequested();
+    if (_fitNext && !_viewport.isEmpty) {
+      _fitNext = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _fit();
+      });
+    }
     if (layout.hasChanges) {
       if (_saving) {
         _rebuildAfterSave = true;
@@ -523,7 +636,7 @@ class _BoardPageState extends State<BoardPage> {
                         ListTile(
                           dense: true,
                           title: Text(c.title),
-                          onTap: () => boardFocus.value = c.id,
+                          onTap: () => _centerOn(c.id),
                         ),
                     ],
                   ],
@@ -809,6 +922,7 @@ class _BoardPageState extends State<BoardPage> {
               color: inkColors.first.color,
               width: _strokeWidth,
             ),
+            lessonId: _lessonId,
           );
           // Le trait en cours reste affiché jusqu'à ce que l'écriture
           // enregistrée le montre (pas de trou) ; un nouveau trait
@@ -974,8 +1088,13 @@ class _BoardPageState extends State<BoardPage> {
   /// qu'elle est sur le tableau.
   void _focusRequested() {
     final id = boardFocus.value;
+    if (id == null) return;
+    if (_lessonId != null) {
+      _switchBoard(null);
+      return;
+    }
     final scene = _scene;
-    if (id == null || scene == null || _viewport.isEmpty) return;
+    if (scene == null || _viewport.isEmpty) return;
     final card = scene.cards.where((c) => c.item.id == id).firstOrNull;
     if (card == null) return;
     boardFocus.value = null;
@@ -990,6 +1109,20 @@ class _BoardPageState extends State<BoardPage> {
           1,
         )
         ..scaleByDouble(scale, scale, scale, 1),
+    );
+  }
+
+  /// Centre la vue sur la carte [itemId] du tableau affiché.
+  void _centerOn(String itemId) {
+    final card = _scene?.cards.where((c) => c.item.id == itemId).firstOrNull;
+    if (card == null || _viewport.isEmpty) return;
+    _setView(
+      Matrix4.identity()..translateByDouble(
+        _viewport.width / 2 - card.rect.center.dx,
+        _viewport.height / 2 - card.rect.center.dy,
+        0,
+        1,
+      ),
     );
   }
 
@@ -1171,6 +1304,10 @@ class _BoardPageState extends State<BoardPage> {
   /// Fin du geste : la modification est enregistrée en une transaction,
   /// avec « Annuler ».
   Future<void> _commit(_EditGesture g) async {
+    if (_lessonId != null) {
+      await _commitLessonMove(g);
+      return;
+    }
     final editor = g.editor;
     final d = g.delta;
     final edit = switch (g.target) {
@@ -1231,6 +1368,360 @@ class _BoardPageState extends State<BoardPage> {
       });
       messenger.showSnackBar(SnackBar(content: Text(_errorMessage(e))));
     }
+  }
+
+  /// Tableau de leçon : une référence déplacée (aimantée sur la grille de
+  /// 8), avec « Annuler ». Rien d'autre ne bouge.
+  Future<void> _commitLessonMove(_EditGesture g) async {
+    final lessonId = _lessonId!;
+    _gesture = null;
+    final target = g.target;
+    final ref = target is CardTarget
+        ? _refs.where((r) => r.itemId == target.itemId).firstOrNull
+        : null;
+    if (ref == null) {
+      setState(() => _drag = null);
+      return;
+    }
+    double snap(double v) => (v / 8).roundToDouble() * 8;
+    final to = BoardPoint(
+      snap(ref.position.x + g.delta.dx),
+      snap(ref.position.y + g.delta.dy),
+    );
+    final store = AppScope.of(context).store;
+    final messenger = ScaffoldMessenger.of(context);
+    _awaitingRefs = true;
+    try {
+      final before = await store.moveLessonRef(lessonId, ref.itemId, to);
+      messenger.hideCurrentSnackBar();
+      if (before != null) {
+        messenger.showSnackBar(
+          SnackBar(
+            content: const Text('Référence déplacée'),
+            action: SnackBarAction(
+              label: 'Annuler',
+              onPressed: () => _undo(
+                store,
+                messenger,
+                () => store.moveLessonRef(lessonId, ref.itemId, before),
+              ),
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _awaitingRefs = false;
+          _drag = null;
+        });
+      }
+      messenger.showSnackBar(SnackBar(content: Text(_errorMessage(e))));
+    }
+  }
+
+  // --- Leçons : choix, ajout, références ---------------------------------------
+
+  /// Appui long : sur le tableau principal, choisir des cartes pour une
+  /// leçon ; sur une leçon, les actions d'une référence.
+  void _onLongPressItem(KnowledgeItem item) {
+    setState(() {
+      if (_lessonId != null) {
+        _refSelected = item.id;
+      } else {
+        _picked = _picked.contains(item.id)
+            ? (_picked.toSet()..remove(item.id))
+            : {..._picked, item.id};
+      }
+    });
+  }
+
+  /// « Ajouter à une leçon… » : les cartes choisies y sont référencées.
+  Future<void> _addPickedToLesson() async {
+    final ids = _picked;
+    if (ids.isEmpty) return;
+    final store = AppScope.of(context).store;
+    final messenger = ScaffoldMessenger.of(context);
+    final lesson = await pickLesson(context);
+    if (lesson == null || !mounted) return;
+    final added = await store.addLessonRefs(lesson.id, ids);
+    setState(() => _picked = const {});
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          added.length <= 1
+              ? '${added.length} carte ajoutée à « ${lesson.title} »'
+              : '${added.length} cartes ajoutées à « ${lesson.title} »',
+        ),
+        action: SnackBarAction(
+          label: 'Ouvrir',
+          onPressed: () => _switchBoard(lesson.id),
+        ),
+      ),
+    );
+  }
+
+  /// Tableau de leçon : chercher une carte par son titre et la poser au
+  /// centre de la vue.
+  Future<void> _addCardToLesson() async {
+    final lessonId = _lessonId;
+    if (lessonId == null) return;
+    final store = AppScope.of(context).store;
+    final item = await pickItem(
+      context,
+      title: 'Ajouter une carte à la leçon',
+      exclude: {for (final r in _refs) r.itemId},
+    );
+    if (item == null || !mounted) return;
+    final scene = _scene;
+    BoardPoint? at;
+    if (scene != null && !_viewport.isEmpty) {
+      final inverse = Matrix4.inverted(_controller.value);
+      final c = MatrixUtils.transformPoint(
+        inverse,
+        _viewport.center(Offset.zero),
+      );
+      at = BoardPoint(
+        c.dx + scene.origin.dx - scene.config.cardWidth / 2,
+        c.dy + scene.origin.dy - scene.config.cardHeight / 2,
+      );
+    }
+    await store.addLessonRefs(lessonId, [item.id], at: at);
+  }
+
+  Future<void> _removeRef(String itemId) async {
+    final lessonId = _lessonId;
+    if (lessonId == null) return;
+    final store = AppScope.of(context).store;
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _refSelected = null);
+    final deletion = await store.removeLessonRef(lessonId, itemId);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        content: const Text('Retirée de la leçon (la carte reste)'),
+        action: SnackBarAction(
+          label: 'Annuler',
+          onPressed: () =>
+              _undo(store, messenger, () => store.undoDeletion(deletion)),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _annotateRef(LessonRef ref) async {
+    final store = AppScope.of(context).store;
+    final note = await askName(
+      context,
+      title: 'Annotation',
+      initial: ref.note ?? '',
+      hint: 'Exemple à développer, transition…',
+    );
+    if (note == null) return;
+    await store.setLessonRefNote(ref.lessonId, ref.itemId, note);
+  }
+
+  Future<void> _renameLesson(Lesson lesson) async {
+    final store = AppScope.of(context).store;
+    final name = await askName(
+      context,
+      title: 'Renommer la leçon',
+      initial: lesson.title,
+    );
+    if (name != null) await store.renameLesson(lesson.id, name);
+  }
+
+  Future<void> _deleteLesson(Lesson lesson) async {
+    final store = AppScope.of(context).store;
+    final messenger = ScaffoldMessenger.of(context);
+    _switchBoard(null);
+    final deletion = await store.deleteLesson(lesson.id);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          'Leçon « ${lesson.title} » supprimée (les cartes restent)',
+        ),
+        action: SnackBarAction(
+          label: 'Annuler',
+          onPressed: () =>
+              _undo(store, messenger, () => store.undoDeletion(deletion)),
+        ),
+      ),
+    );
+  }
+
+  /// Choix du tableau : principal ou une leçon ; actions de la leçon.
+  Widget _boardSwitcher() {
+    final lesson = _lesson;
+    return Material(
+      elevation: 2,
+      borderRadius: BorderRadius.circular(24),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          PopupMenuButton<Object>(
+            key: const ValueKey('board switcher'),
+            tooltip: 'Changer de tableau',
+            onSelected: (choice) async {
+              if (choice == 'main') {
+                _switchBoard(null);
+              } else if (choice == 'new') {
+                final created = await createLessonDialog(context);
+                if (created != null) _switchBoard(created.id);
+              } else if (choice is Lesson) {
+                _switchBoard(choice.id);
+              }
+            },
+            itemBuilder: (context) => [
+              const PopupMenuItem(
+                value: 'main',
+                child: ListTile(
+                  leading: Icon(Icons.dashboard_outlined),
+                  title: Text('Tableau principal'),
+                ),
+              ),
+              for (final l in _lessons)
+                PopupMenuItem(
+                  value: l,
+                  child: ListTile(
+                    leading: const Icon(Icons.co_present_outlined),
+                    title: Text(l.title),
+                  ),
+                ),
+              const PopupMenuDivider(),
+              const PopupMenuItem(
+                value: 'new',
+                child: ListTile(
+                  leading: Icon(Icons.add),
+                  title: Text('Nouvelle leçon…'),
+                ),
+              ),
+            ],
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    lesson == null
+                        ? Icons.dashboard_outlined
+                        : Icons.co_present_outlined,
+                    size: 20,
+                  ),
+                  const SizedBox(width: 8),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 260),
+                    child: Text(
+                      lesson?.title ?? 'Tableau principal',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  const Icon(Icons.arrow_drop_down),
+                ],
+              ),
+            ),
+          ),
+          if (lesson != null)
+            PopupMenuButton<String>(
+              key: const ValueKey('lesson menu'),
+              tooltip: 'Leçon',
+              onSelected: (action) {
+                switch (action) {
+                  case 'add':
+                    _addCardToLesson();
+                  case 'review':
+                    reviewLesson(context, lesson);
+                  case 'rename':
+                    _renameLesson(lesson);
+                  case 'delete':
+                    _deleteLesson(lesson);
+                }
+              },
+              itemBuilder: (context) => const [
+                PopupMenuItem(value: 'add', child: Text('Ajouter une carte…')),
+                PopupMenuItem(
+                  value: 'review',
+                  child: Text('Réviser cette leçon'),
+                ),
+                PopupMenuItem(value: 'rename', child: Text('Renommer')),
+                PopupMenuItem(
+                  value: 'delete',
+                  child: Text('Supprimer la leçon'),
+                ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// Barre d'une référence choisie : fiche, tableau principal, annotation,
+  /// retrait.
+  Widget _refBar(LessonRef ref) {
+    final item = _items?.where((i) => i.id == ref.itemId).firstOrNull;
+    return Positioned(
+      left: 0,
+      right: 0,
+      bottom: 88,
+      child: SafeArea(
+        child: Center(
+          child: Material(
+            key: const ValueKey('reference bar'),
+            elevation: 4,
+            borderRadius: BorderRadius.circular(28),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+              child: Wrap(
+                spacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 240),
+                    child: Text(
+                      ref.note == null
+                          ? item?.title ?? ''
+                          : '${item?.title ?? ''} — ${ref.note}',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: item == null
+                        ? null
+                        : () {
+                            setState(() => _refSelected = null);
+                            _openItem(item);
+                          },
+                    child: const Text('Ouvrir la fiche'),
+                  ),
+                  TextButton(
+                    onPressed: () {
+                      setState(() => _refSelected = null);
+                      boardFocus.value = ref.itemId;
+                    },
+                    child: const Text('Voir sur le tableau principal'),
+                  ),
+                  TextButton(
+                    onPressed: () => _annotateRef(ref),
+                    child: const Text('Annotation…'),
+                  ),
+                  FilledButton.tonal(
+                    onPressed: () => _removeRef(ref.itemId),
+                    child: const Text('Retirer de la leçon'),
+                  ),
+                  IconButton(
+                    tooltip: 'Fermer',
+                    icon: const Icon(Icons.close),
+                    onPressed: () => setState(() => _refSelected = null),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   /// « Annuler » : refusé (avec un message) si le tableau a changé depuis.
@@ -1300,7 +1791,7 @@ class _BoardPageState extends State<BoardPage> {
     if (scene == null) {
       return const Center(child: CircularProgressIndicator());
     }
-    if (scene.regions.isEmpty) {
+    if (scene.regions.isEmpty && _lessonId == null) {
       final theme = Theme.of(context);
       return Center(
         child: Padding(
@@ -1366,6 +1857,8 @@ class _BoardPageState extends State<BoardPage> {
                       onArrowTap: (link) => setState(() {
                         _selectedLink = link;
                       }),
+                      onLongPressItem: _onLongPressItem,
+                      picked: {..._picked, ?_refSelected},
                     ),
                   ),
                 ),
@@ -1444,13 +1937,14 @@ class _BoardPageState extends State<BoardPage> {
                         child: Wrap(
                           spacing: 8,
                           children: [
-                            FilledButton.icon(
-                              onPressed: _creating
-                                  ? null
-                                  : _createFromSelection,
-                              icon: const Icon(Icons.add_card),
-                              label: const Text('Créer une connaissance'),
-                            ),
+                            if (_lessonId == null)
+                              FilledButton.icon(
+                                onPressed: _creating
+                                    ? null
+                                    : _createFromSelection,
+                                icon: const Icon(Icons.add_card),
+                                label: const Text('Créer une connaissance'),
+                              ),
                             OutlinedButton.icon(
                               onPressed: _creating ? null : _eraseSelection,
                               icon: const Icon(Icons.delete_outline),
@@ -1468,6 +1962,63 @@ class _BoardPageState extends State<BoardPage> {
                   ),
                 ),
               ),
+            Positioned(
+              top: 16,
+              left: 0,
+              right: 0,
+              child: SafeArea(child: Center(child: _boardSwitcher())),
+            ),
+            if (_lessonId != null && _refs.isEmpty)
+              const Center(
+                child: Padding(
+                  padding: EdgeInsets.all(48),
+                  child: Text(
+                    'Aucune carte dans cette leçon. Ajoutez-en depuis le '
+                    'tableau principal (appui long sur des cartes), depuis '
+                    'leur fiche, ou « Ajouter une carte… ».',
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              ),
+            if (_picked.isNotEmpty && _lessonId == null)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 88,
+                child: SafeArea(
+                  child: Center(
+                    child: Material(
+                      key: const ValueKey('picked bar'),
+                      elevation: 4,
+                      borderRadius: BorderRadius.circular(28),
+                      child: Padding(
+                        padding: const EdgeInsets.all(8),
+                        child: Wrap(
+                          spacing: 8,
+                          children: [
+                            FilledButton.icon(
+                              onPressed: _addPickedToLesson,
+                              icon: const Icon(Icons.co_present_outlined),
+                              label: Text(
+                                'Ajouter à une leçon… (${_picked.length})',
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: () =>
+                                  setState(() => _picked = const {}),
+                              child: const Text('Désélectionner'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            if (_refSelected case final id?)
+              if (_refs.where((r) => r.itemId == id).firstOrNull
+                  case final ref?)
+                _refBar(ref),
             Positioned(
               right: 16,
               bottom: 16,

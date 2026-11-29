@@ -70,9 +70,11 @@ void main() {
     );
     expect(before, added.last.position);
     await store.setLessonRefNote(lp.id, b.id, 'Exemple du tuyau');
-    final refs = await store.lessonRefs(lp.id);
-    expect(refs.last.position, const BoardPoint(500, 300));
-    expect(refs.last.note, 'Exemple du tuyau');
+    final moved = (await store.lessonRefs(
+      lp.id,
+    )).firstWhere((r) => r.itemId == b.id);
+    expect(moved.position, const BoardPoint(500, 300));
+    expect(moved.note, 'Exemple du tuyau');
 
     final removal = await store.removeLessonRef(lp.id, a.id);
     expect(await store.lessonRefs(lp.id), hasLength(1));
@@ -149,5 +151,25 @@ void main() {
     expect(pack.toJson()['version'], 5);
     await store.close();
     await copy.close();
+  });
+
+  test('les leçons d\'une carte suivent ses références', () async {
+    final (store, a, _) = await seeded();
+    final lp = await store.createLesson('LP 12');
+    final emissions = <List<Lesson>>[];
+    // D'autres flux du même genre ouverts en même temps (fiche) : chacun
+    // suit ses propres tables.
+    final links = store.watchLinks().listen((_) {});
+    final board = store.watchBoard().listen((_) {});
+    final sub = store.watchLessonsOf(a.id).listen(emissions.add);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    await store.addLessonRefs(lp.id, [a.id]);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    await sub.cancel();
+    await links.cancel();
+    await board.cancel();
+    expect(emissions.first, isEmpty);
+    expect(emissions.last.single.id, lp.id);
+    await store.close();
   });
 }
