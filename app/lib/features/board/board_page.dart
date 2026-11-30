@@ -161,6 +161,9 @@ class _BoardPageState extends State<BoardPage>
   /// Une annulation ou un rétablissement en cours d'enregistrement.
   var _inkBusy = false;
 
+  /// Gestes d'écriture terminés en cours d'enregistrement.
+  var _inkSaving = 0;
+
   bool get _writing => _editing && _tool == BoardTool.write;
 
   // --- Tableaux de leçon --------------------------------------------------------
@@ -875,8 +878,10 @@ class _BoardPageState extends State<BoardPage>
         inkPointerDraws(kind, fingerDraws: _tools.fingerDraws) &&
         (kind != PointerDeviceKind.mouse ||
             event.buttons == kPrimaryMouseButton);
-    // Un seul trait à la fois (un doigt qui écrit, puis le stylet).
-    if (!draws || _committing || _ink != null) return;
+    // Un seul trait à la fois (un doigt qui écrit, puis le stylet) ; pas
+    // de trait pendant une annulation en cours d'enregistrement (il se
+    // glisserait dans l'historique au mauvais endroit).
+    if (!draws || _committing || _inkBusy || _ink != null) return;
     final at = _boardPoint(event.position);
     if (at == null) return;
     final mode = kind == PointerDeviceKind.invertedStylus
@@ -980,6 +985,16 @@ class _BoardPageState extends State<BoardPage>
   Future<void> _endInk() async {
     final g = _ink!;
     setState(() => _ink = null);
+    _inkSaving++;
+    try {
+      await _saveInk(g);
+    } finally {
+      _inkSaving--;
+    }
+  }
+
+  /// Enregistre le geste [g] terminé (trait, lasso, gomme).
+  Future<void> _saveInk(_InkGesture g) async {
     final store = AppScope.of(context).store;
     final messenger = ScaffoldMessenger.of(context);
     switch (g.mode) {
@@ -1062,7 +1077,9 @@ class _BoardPageState extends State<BoardPage>
   Future<void> _replayInk({required bool redo}) async {
     final from = redo ? _inkRedo : _inkUndo;
     final to = redo ? _inkUndo : _inkRedo;
-    if (from.isEmpty || _inkBusy) return;
+    // Rien pendant un trait ou son enregistrement : l'historique reste
+    // dans l'ordre (et aucun trait ne commence pendant l'annulation).
+    if (from.isEmpty || _inkBusy || _ink != null || _inkSaving > 0) return;
     final messenger = ScaffoldMessenger.of(context);
     final step = from.removeLast();
     setState(() {
@@ -1157,11 +1174,14 @@ class _BoardPageState extends State<BoardPage>
       _erased.addAll(ids);
       _selected = const {};
     });
+    _inkSaving++;
     try {
       await _eraseStrokes(store, ids);
     } catch (e) {
       if (mounted) setState(() => _erased.removeAll(ids));
       messenger.showSnackBar(SnackBar(content: Text(_errorMessage(e))));
+    } finally {
+      _inkSaving--;
     }
   }
 
@@ -1688,6 +1708,9 @@ class _BoardPageState extends State<BoardPage>
   /// Appui long : sur le tableau principal, choisir des cartes pour une
   /// leçon ; sur une leçon, les actions d'une référence.
   void _onLongPressItem(KnowledgeItem item) {
+    // Un doigt qui écrit (« Écrire au doigt ») et reste immobile pose un
+    // point : il ne prend pas la carte.
+    if (_ink != null) return;
     // Un glissé déjà commencé l'emporte ; sinon l'appui long gagne : la
     // carte ne bougera pas si le doigt glisse ensuite.
     final g = _gesture;

@@ -1,6 +1,7 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:verger/features/items/item_detail_page.dart';
 import 'package:verger/features/notes/ink_tools.dart';
 import 'package:verger/features/notes/pencil_gestures.dart';
 import 'package:verger_core/verger_core.dart';
@@ -213,6 +214,92 @@ void main() {
     PencilGestures.dispatch((action: PencilAction.palette, at: null));
     await tester.pump();
     expect(palette, findsOneWidget);
+    await unmountTestApp(tester);
+  });
+
+  /// « Optique » avec une carte.
+  Future<VergerStore> openWithCard(WidgetTester tester) async {
+    final store = await pumpTestApp(
+      tester,
+      seed: (store) async {
+        final optique = await store.createNode(title: 'Optique');
+        await store.createItem(
+          nodeId: optique.id,
+          kind: ItemKind.definition,
+          title: 'Lentille mince',
+        );
+      },
+    );
+    await tester.tap(find.text('Tableau'));
+    await settle(tester);
+    await tester.tap(find.text('Édition'));
+    await settle(tester);
+    await tester.tap(find.text('Écrire'));
+    await settle(tester);
+    return store;
+  }
+
+  testWidgets('gestes de l\'Apple Pencil dans une page ouverte par-dessus : '
+      'la palette du tableau ne change pas', (tester) async {
+    final store = await openWithCard(tester);
+    // Le doigt ouvre la carte, par-dessus le tableau.
+    await tester.tap(find.text('Lentille mince'));
+    await settle(tester);
+    expect(find.byType(ItemDetailPage), findsOneWidget);
+    PencilGestures.dispatch((action: PencilAction.eraser, at: null));
+    await tester.pump();
+    PencilGestures.dispatch((action: PencilAction.palette, at: null));
+    await tester.pump();
+    await tester.pageBack();
+    await settle(tester);
+    // Toujours le stylo, palette repliée.
+    expect(palette, findsNothing);
+    final at = await spot(tester, store);
+    final free = at + const Offset(0, 160);
+    await stroke(tester, [free, free + const Offset(50, 10)]);
+    expect(await strokes(tester, store), hasLength(1));
+    await unmountTestApp(tester);
+  });
+
+  testWidgets('« Écrire au doigt » : un point posé sur une carte ne la prend '
+      'pas', (tester) async {
+    final store = await openWithCard(tester);
+    await pickInkTool(tester, 'Écrire au doigt');
+    await tester.longPress(find.text('Lentille mince'));
+    await settle(tester);
+    expect(find.byKey(const ValueKey('picked bar')), findsNothing);
+    expect(await strokes(tester, store), hasLength(1));
+    await unmountTestApp(tester);
+  });
+
+  testWidgets('« Annuler » pendant un trait : ignoré, l\'historique reste '
+      'dans l\'ordre', (tester) async {
+    final store = await openWriting(tester);
+    final at = await spot(tester, store);
+    await stroke(tester, [at, at + const Offset(50, 10)]);
+    final first = (await strokes(tester, store)).single.id;
+    final second = at + const Offset(0, 60);
+    final gesture = await tester.startGesture(
+      second,
+      kind: PointerDeviceKind.stylus,
+    );
+    await tester.pump();
+    await gesture.moveTo(second + const Offset(30, 5));
+    await tester.pump();
+    // L'autre main touche « Annuler » pendant le trait.
+    await tester.tap(find.byTooltip('Annuler'));
+    await tester.pump();
+    await gesture.moveTo(second + const Offset(60, 10));
+    await gesture.up();
+    await settle(tester);
+    expect(await strokes(tester, store), hasLength(2));
+    // Annuler retire le dernier trait, puis le premier.
+    await tester.tap(find.byTooltip('Annuler'));
+    await settle(tester);
+    expect((await strokes(tester, store)).single.id, first);
+    await tester.tap(find.byTooltip('Annuler'));
+    await settle(tester);
+    expect(await strokes(tester, store), isEmpty);
     await unmountTestApp(tester);
   });
 }

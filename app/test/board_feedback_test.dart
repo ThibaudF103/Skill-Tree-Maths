@@ -176,6 +176,33 @@ void main() {
     await unmountTestApp(tester);
   });
 
+  testWidgets('« Annuler » de la palette après une écriture sur une carte : '
+      'seul ce trait part, ce qui a été écrit depuis dans la note reste', (
+    tester,
+  ) async {
+    final store = await openWriting(tester);
+    final res = await itemNamed(tester, store, 'Résonance');
+    final area = cardInkInsets.deflateRect(cardRect(tester, res.id));
+    final start = area.topLeft + const Offset(30, 25);
+    await pen(tester, [start, start + const Offset(30, 8)]);
+    final note = (await tester.runAsync(
+      () => store.notes(itemId: res.id),
+    ))!.single;
+    expect(note.ink!.strokes, hasLength(2));
+    // Écrit ensuite dans la note.
+    final later = note.ink!.strokes.first.translate(0, 40);
+    await tester.runAsync(
+      () => store.updateNote(note.id, ink: note.ink!.add(later)),
+    );
+    await tester.tap(find.byTooltip('Annuler'));
+    await settle(tester);
+    final strokes = (await tester.runAsync(
+      () => store.note(note.id),
+    ))!.ink!.strokes;
+    expect(strokes, [note.ink!.strokes.first, later]);
+    await unmountTestApp(tester);
+  });
+
   testWidgets('sur une carte sans écriture, ou de plus loin : le trait reste '
       'libre sur le tableau', (tester) async {
     final store = await openWriting(tester);

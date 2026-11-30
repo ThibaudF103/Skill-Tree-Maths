@@ -249,6 +249,9 @@ class _InkPaletteState extends State<InkPalette> {
   }
 
   void _pencil(PencilGesture gesture) {
+    // Palette d'une page recouverte (le tableau sous la note ouverte
+    // depuis une carte) : les gestes vont à la page visible.
+    if (!mounted || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
     switch (gesture.action) {
       case PencilAction.eraser:
         _close();

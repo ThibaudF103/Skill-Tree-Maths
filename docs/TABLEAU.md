@@ -403,6 +403,13 @@ deux à jour ensemble.
   boutons ; écrire sur une carte affiche encore « Écrit sur … », brièvement.
   Restent propres au tableau : les liens, la création de cartes depuis le
   lasso, le mode édition, l'écriture sur une carte.
+- **Garde-fous** : les gestes de l'Apple Pencil ne vont qu'à la palette de
+  la page visible (le tableau reste monté sous une note ouverte depuis une
+  carte) ; « Annuler » / « Rétablir » sont ignorés pendant un trait ou son
+  enregistrement, et aucun trait ne commence pendant une annulation
+  (l'historique reste dans l'ordre) ; annuler une écriture sur une carte ne
+  retire que ce trait ; un doigt qui écrit et reste immobile sur une carte
+  pose un point sans la prendre (appui long).
 - Limites : l'historique du tableau ne survit pas à la fermeture du
   tableau ; la gomme du tableau retire des traits entiers (comme dans une
   note), pas des morceaux.
