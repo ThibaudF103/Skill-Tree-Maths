@@ -103,6 +103,30 @@ Future<bool> confirmDestructive(
   return result ?? false;
 }
 
+/// Annonce avec une action (« Annuler », « Ouvrir »…), la seule façon d'en
+/// montrer une dans l'application : elle remplace l'annonce en cours et
+/// disparaît d'elle-même après [duration] (une action la ferait sinon
+/// persister jusqu'à un geste), avec une croix pour la fermer.
+void showActionSnackBar(
+  ScaffoldMessengerState messenger, {
+  required Widget content,
+  required String label,
+  required VoidCallback onPressed,
+  Duration duration = const Duration(seconds: 6),
+}) {
+  messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(
+        content: content,
+        persist: false,
+        duration: duration,
+        showCloseIcon: true,
+        action: SnackBarAction(label: label, onPressed: onPressed),
+      ),
+    );
+}
+
 /// Annonce une suppression déjà faite, avec « Annuler » pour la défaire
 /// ([onUndo]). [messenger] est pris avant de quitter la page, pour que
 /// l'annonce survive à la page.
@@ -110,34 +134,24 @@ void showUndoSnackBar(
   ScaffoldMessengerState messenger, {
   required String message,
   required Future<void> Function() onUndo,
-}) {
-  messenger
-    ..hideCurrentSnackBar()
-    ..showSnackBar(
-      SnackBar(
-        content: Text(message),
-        // Avec une action, elle resterait affichée jusqu'à un geste.
-        persist: false,
-        duration: const Duration(seconds: 8),
-        showCloseIcon: true,
-        action: SnackBarAction(
-          label: 'Annuler',
-          onPressed: () async {
-            try {
-              await onUndo();
-            } on StateError catch (e) {
-              messenger.showSnackBar(
-                SnackBar(content: Text('Impossible d\'annuler : ${e.message}')),
-              );
-            } catch (e) {
-              // Pas d'erreur technique (SQL…) à l'écran.
-              debugPrint('Annulation impossible : $e');
-              messenger.showSnackBar(
-                const SnackBar(content: Text('Impossible d\'annuler.')),
-              );
-            }
-          },
-        ),
-      ),
-    );
-}
+}) => showActionSnackBar(
+  messenger,
+  content: Text(message),
+  label: 'Annuler',
+  duration: const Duration(seconds: 8),
+  onPressed: () async {
+    try {
+      await onUndo();
+    } on StateError catch (e) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('Impossible d\'annuler : ${e.message}')),
+      );
+    } catch (e) {
+      // Pas d'erreur technique (SQL…) à l'écran.
+      debugPrint('Annulation impossible : $e');
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Impossible d\'annuler.')),
+      );
+    }
+  },
+);

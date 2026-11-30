@@ -538,15 +538,11 @@ class _NoteEditorState extends State<NoteEditor> {
         annex: annex,
       );
       _ink.clearSelection();
-      messenger.hideCurrentSnackBar();
-      messenger.showSnackBar(
-        SnackBar(
-          content: const Text('Connaissance créée'),
-          action: SnackBarAction(
-            label: 'Voir sur le tableau',
-            onPressed: () => showOnBoard(navigator, item.id),
-          ),
-        ),
+      showActionSnackBar(
+        messenger,
+        content: const Text('Connaissance créée'),
+        label: 'Voir sur le tableau',
+        onPressed: () => showOnBoard(navigator, item.id),
       );
     } catch (e) {
       messenger.showSnackBar(
