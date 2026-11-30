@@ -1060,6 +1060,11 @@ class _FarLabel extends StatelessWidget {
   }
 }
 
+/// Zone d'écriture d'une carte qui montre sa partie écrite : la carte moins
+/// ses marges et la ligne du titre. Son coin est l'origine de la page de la
+/// note-verso, à l'échelle 1 (écrire sur une carte, la dessiner, sa taille).
+const cardInkInsets = EdgeInsets.fromLTRB(8, 32, 10, 6);
+
 /// Couleur de fond d'une carte selon sa maîtrise (comme l'arbre de
 /// compétences) : neutre si nouvelle, de plus en plus soutenue ensuite.
 Color cardColor(SceneCard card, ColorScheme scheme) =>
@@ -1100,40 +1105,44 @@ class BoardCard extends StatelessWidget {
   /// l'écriture à l'échelle de la carte.
   Widget _inked(InkDrawing ink, ThemeData theme, TextStyle style) {
     final item = card.item;
-    final b = ink.bounds;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    const insets = cardInkInsets;
+    return Stack(
       children: [
-        Row(
-          children: [
-            ItemGlyph(
-              family: item.kind.family,
-              stage: GrowthStage.of(item.scheduling),
-              size: 20,
-            ),
-            const SizedBox(width: 6),
-            Expanded(
-              child: Text(
-                item.title.replaceAll(r'$', ''),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: style.copyWith(fontWeight: FontWeight.w600),
+        Positioned(
+          left: insets.left,
+          right: insets.right,
+          top: 8,
+          height: 20,
+          child: Row(
+            children: [
+              ItemGlyph(
+                family: item.kind.family,
+                stage: GrowthStage.of(item.scheduling),
+                size: 20,
               ),
-            ),
-          ],
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  item.title.replaceAll(r'$', ''),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: style.copyWith(fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
+          ),
         ),
-        const SizedBox(height: 4),
-        if (b != null)
-          Expanded(
-            child: FittedBox(
-              fit: BoxFit.contain,
-              child: SizedBox(
-                width: b.right + b.left,
-                height: b.bottom + b.top,
-                child: CustomPaint(painter: InkPainter(ink: ink, scale: 1)),
-              ),
+        // L'écriture à l'échelle du tableau, depuis le coin de la zone
+        // d'écriture (l'origine de la page de note) : un trait reste où il
+        // a été tracé ; ce qui dépasse est découpé.
+        Positioned.fill(
+          child: Padding(
+            padding: insets,
+            child: ClipRect(
+              child: CustomPaint(painter: InkPainter(ink: ink, scale: 1)),
             ),
           ),
+        ),
       ],
     );
   }
@@ -1164,7 +1173,9 @@ class BoardCard extends StatelessWidget {
               : null,
         ),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(8, 8, 10, 6),
+          padding: latex && card.ink != null
+              ? EdgeInsets.zero
+              : const EdgeInsets.fromLTRB(8, 8, 10, 6),
           child: latex && card.ink != null
               ? _inked(card.ink!, theme, style)
               : Row(

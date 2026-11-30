@@ -456,16 +456,18 @@ class _BoardPageState extends State<BoardPage>
       _fit();
       return;
     }
-    // Retenue dans le repère du tableau : écran = tableau × zoom + décalage.
+    // Retenue dans le repère du tableau : écran = tableau × zoom + décalage ;
+    // le zoom reste dans les bornes du tableau (elles ont pu changer).
+    final scale = saved.scale.clamp(BoardPage.minScale, BoardPage.maxScale);
     _setView(
       Matrix4.identity()
         ..translateByDouble(
-          saved.dx + scene.origin.dx * saved.scale,
-          saved.dy + scene.origin.dy * saved.scale,
+          saved.dx + scene.origin.dx * scale,
+          saved.dy + scene.origin.dy * scale,
           0,
           1,
         )
-        ..scaleByDouble(saved.scale, saved.scale, saved.scale, 1),
+        ..scaleByDouble(scale, scale, scale, 1),
     );
   }
 
@@ -886,9 +888,16 @@ class _BoardPageState extends State<BoardPage>
     final local = scene == null
         ? null
         : Offset(at.x - scene.origin.dx, at.y - scene.origin.dy);
-    final onCard = mode != _InkMode.write || local == null
+    // Seulement une carte qui montre son écriture (de près) : ailleurs, le
+    // trait n'atterrirait pas où il a été tracé ; il reste libre.
+    final onCard =
+        mode != _InkMode.write ||
+            local == null ||
+            BoardDetail.of(_scale) != BoardDetail.near
         ? null
-        : scene!.cards.where((c) => c.rect.contains(local)).lastOrNull;
+        : scene!.cards
+              .where((c) => c.ink != null && c.rect.contains(local))
+              .lastOrNull;
     _suppressTap = true;
     setState(() {
       _ink = _InkGesture(
@@ -1012,7 +1021,8 @@ class _BoardPageState extends State<BoardPage>
   }
 
   /// Trait écrit sur la carte [card] : il rejoint sa partie écrite (la
-  /// note-verso), à l'échelle où la carte la montre.
+  /// note-verso), exactement où il a été tracé ; « Annuler » le retire. Un
+  /// trait qui sortirait d'une page de note reste libre sur le tableau.
   Future<void> _writeOnCard(SceneCard card, _InkGesture g) async {
     final scene = _scene;
     final store = AppScope.of(context).store;
@@ -1021,25 +1031,29 @@ class _BoardPageState extends State<BoardPage>
       _clearLive(g.live);
       return;
     }
-    final r = card.rect.shift(scene.origin);
-    // Zone de l'écriture dans la carte (marges, ligne du titre).
-    final area = BoardRect(
-      r.left + 8,
-      r.top + 8 + 24,
-      r.width - 18,
-      math.max(1, r.height - 14 - 24),
+    final area = cardInkInsets.deflateRect(card.rect.shift(scene.origin));
+    final raw = InkStroke(
+      points: List.unmodifiable(g.points),
+      color: inkColors.first.color,
+      width: _strokeWidth,
     );
     final stroke = strokeIntoCard(
-      InkStroke(
-        points: List.unmodifiable(g.points),
-        color: inkColors.first.color,
-        width: _strokeWidth,
-      ),
-      area,
-      card.ink,
+      raw,
+      BoardRect(area.left, area.top, area.width, area.height),
     );
     try {
-      await store.appendItemInk(card.item.id, stroke);
+      if (!fitsNotePage(stroke)) {
+        await store.addBoardStroke(raw, lessonId: _lessonId);
+        return;
+      }
+      final written = await store.appendItemInk(card.item.id, stroke);
+      showActionSnackBar(
+        messenger,
+        content: Text('Écrit sur « ${card.item.title} »'),
+        label: 'Annuler',
+        onPressed: () =>
+            _undo(store, messenger, () => store.undoDeletion(written.undo)),
+      );
     } catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(_errorMessage(e))));
     } finally {
@@ -1131,11 +1145,12 @@ class _BoardPageState extends State<BoardPage>
     final ink = InkDrawing([
       for (final s in chosen) s.absolute,
     ]).normalized(margin: 12);
-    final b = ink.bounds!;
     // Carte : l'écriture, ses marges, le titre et le glyphe.
-    final size = scene.config.cardSizeFor(
-      b.right + 12 + 18,
-      b.bottom + 12 + 38,
+    // Toute l'écriture visible, à l'échelle du tableau.
+    final size = scene.config.cardSizeForInk(
+      ink,
+      insetsWidth: cardInkInsets.horizontal,
+      insetsHeight: cardInkInsets.vertical,
     );
     final choice = await showWrittenItemDialog(
       context,

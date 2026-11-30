@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import '../domain/ink.dart';
 import 'board_geometry.dart';
 
@@ -60,42 +58,29 @@ final class BoardStroke {
 
 /// Trait [stroke] écrit sur le tableau par-dessus une carte, ramené dans
 /// les coordonnées de sa partie écrite (la note-verso, sur une page de
-/// note) : la carte montre l'écriture [ink] à l'échelle de sa zone [area]
-/// (« contenir », centrée, avec la marge de la partie écrite) ; sans
-/// écriture encore, à l'échelle 1, la marge [margin] en haut à gauche.
-/// Les points restent dans les bornes d'une page de note.
-InkStroke strokeIntoCard(
-  InkStroke stroke,
-  BoardRect area,
-  InkDrawing? ink, {
-  double margin = 12,
-}) {
-  final b = ink?.bounds;
-  var k = 1.0;
-  var ox = area.x - margin, oy = area.y - margin;
-  if (b != null) {
-    final w = b.right + b.left, h = b.bottom + b.top;
-    if (w > 0 && h > 0) {
-      k = math.min(area.width / w, area.height / h);
-      ox = area.x + (area.width - w * k) / 2;
-      oy = area.y + (area.height - h * k) / 2;
-    }
-  }
-  double clampX(double v) =>
-      v.clamp(-InkDrawing.pageWidth, 2 * InkDrawing.pageWidth);
-  double clampY(double v) =>
-      v.clamp(-InkDrawing.pageWidth, InkDrawing.maxHeight);
-  return InkStroke(
-    points: [
-      for (final p in stroke.points)
-        (
-          x: clampX((p.x - ox) / k),
-          y: clampY((p.y - oy) / k),
-          pressure: p.pressure,
-        ),
-    ],
-    color: stroke.color,
-    width: (stroke.width / k).clamp(0.1, InkDrawing.maxStrokeWidth),
-    tool: stroke.tool,
-  );
-}
+/// note). Correspondance fixe, sans mise à l'échelle : le coin de la zone
+/// d'écriture de la carte [area] est l'origine de la page de note, une
+/// unité du tableau vaut une unité de page. Le trait reste ainsi
+/// exactement où il a été tracé, et en ajouter un ne déplace rien. Les
+/// points sont gardés tels quels (l'affichage découpe à la zone).
+InkStroke strokeIntoCard(InkStroke stroke, BoardRect area) =>
+    stroke.translate(-area.x, -area.y);
+
+/// Vrai si [stroke] (coordonnées de page) peut entrer dans une note :
+/// exactement les bornes que la lecture d'une note accepte
+/// (`InkDrawing.fromJson`, page) : x entre -[InkDrawing.pageWidth] et
+/// 2 × [InkDrawing.pageWidth], y entre -[InkDrawing.pageWidth] et
+/// [InkDrawing.maxHeight], points finis, épaisseur et pression valides.
+bool fitsNotePage(InkStroke stroke) =>
+    stroke.points.isNotEmpty &&
+    stroke.width > 0 &&
+    stroke.width <= InkDrawing.maxStrokeWidth &&
+    stroke.points.every(
+      (p) =>
+          p.x >= -InkDrawing.pageWidth &&
+          p.x <= 2 * InkDrawing.pageWidth &&
+          p.y >= -InkDrawing.pageWidth &&
+          p.y <= InkDrawing.maxHeight &&
+          p.pressure >= 0 &&
+          p.pressure <= 1,
+    );

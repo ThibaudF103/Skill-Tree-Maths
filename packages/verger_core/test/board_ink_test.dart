@@ -88,51 +88,81 @@ void main() {
   });
 
   group('écrire sur une carte', () {
-    const area = BoardRect(1000, 500, 200, 100);
-    final stroke = InkStroke(
-      points: const [
-        (x: 1010, y: 510, pressure: 0.5),
-        (x: 1050, y: 530, pressure: 0.5),
-      ],
-      color: 0xFF000000,
-      width: 3.5,
-    );
-
-    test('sans écriture : à l\'échelle 1, sous la marge', () {
-      final s = strokeIntoCard(stroke, area, null);
-      expect(s.points.first.x, 22);
-      expect(s.points.first.y, 22);
+    test('correspondance fixe : le trait reste où il a été tracé', () {
+      const area = BoardRect(1000, 500, 200, 100);
+      final stroke = InkStroke(
+        points: const [
+          (x: 1010, y: 510, pressure: 0.5),
+          (x: 1350, y: 530, pressure: 0.5),
+        ],
+        color: 0xFF000000,
+        width: 3.5,
+      );
+      final s = strokeIntoCard(stroke, area);
+      expect(s.points.first.x, 10);
+      expect(s.points.first.y, 10);
+      // Au-delà de la carte : points gardés (l'affichage découpe).
+      expect(s.points.last.x, 350);
       expect(s.width, 3.5);
-    });
-
-    test('avec écriture : à l\'échelle où la carte la montre', () {
-      // Écriture de 400 × 200 unités (marges comprises) dans une zone de
-      // 200 × 100 : moitié.
-      const ink = InkDrawing([
+      expect(fitsNotePage(s), isTrue);
+      final far = strokeIntoCard(
         InkStroke(
-          points: [
-            (x: 12 + 1.75, y: 12 + 1.75, pressure: 0.5),
-            (x: 388 - 1.75, y: 188 - 1.75, pressure: 0.5),
-          ],
+          points: const [(x: 9e6, y: 0, pressure: 0.5)],
           color: 0,
-          width: 3.5,
+          width: 3,
         ),
-      ]);
-      final s = strokeIntoCard(stroke, area, ink);
-      expect(s.points.first.x, closeTo(20, 1e-9));
-      expect(s.points.first.y, closeTo(20, 1e-9));
-      expect(s.width, closeTo(7, 1e-9));
-    });
-
-    test('reste dans les bornes d\'une page de note', () {
-      final far = InkStroke(
-        points: const [(x: 9e6, y: -9e6, pressure: 0.5)],
+        area,
+      );
+      expect(fitsNotePage(far), isFalse);
+      // Mêmes bornes que la lecture d'une note : une page qui s'allonge.
+      final low = InkStroke(
+        points: const [(x: 10, y: 150000, pressure: 0.5)],
         color: 0,
         width: 3,
       );
-      final s = strokeIntoCard(far, area, null);
-      expect(s.points.single.x, 2 * InkDrawing.pageWidth);
-      expect(s.points.single.y, -InkDrawing.pageWidth);
+      expect(fitsNotePage(low), isTrue);
+      expect(
+        InkDrawing.fromJson(InkDrawing([low]).toJson()).strokes,
+        hasLength(1),
+      );
+      expect(
+        fitsNotePage(
+          InkStroke(
+            points: const [(x: double.nan, y: 0, pressure: 0.5)],
+            color: 0,
+            width: 3,
+          ),
+        ),
+        isFalse,
+      );
+    });
+
+    test('taille d\'une carte écrite : toute l\'écriture visible', () {
+      const ink = InkDrawing([
+        InkStroke(
+          points: [
+            (x: 12, y: 12, pressure: 0.5),
+            (x: 700, y: 300, pressure: 0.5),
+          ],
+          color: 0,
+          width: 2,
+        ),
+      ]);
+      final size = config.cardSizeForInk(
+        ink,
+        insetsWidth: 18,
+        insetsHeight: 38,
+      );
+      expect(size.width, 702 + 12 + 18);
+      expect(size.height, 302 + 12 + 38);
+      expect(
+        config.cardSizeForInk(
+          InkDrawing.empty,
+          insetsWidth: 18,
+          insetsHeight: 38,
+        ),
+        (width: 220.0, height: 96.0),
+      );
     });
   });
 }

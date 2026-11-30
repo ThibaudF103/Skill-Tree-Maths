@@ -347,8 +347,19 @@ deux à jour ensemble.
   `showActionSnackBar` (`lib/ui/dialogs.dart`) : elle remplace l'annonce en
   cours, disparaît d'elle-même (6 s, 8 s pour « Annuler » une suppression)
   et porte une croix. Corrigé partout (tableau, révision, notes).
-- **Stylet sur une carte** (outil « Écrire ») : un trait commencé sur une
-  carte rejoint sa partie écrite (la note-verso, même modèle d'écriture que
-  les notes), à l'échelle où la carte la montre (`strokeIntoCard`,
-  `VergerStore.appendItemInk`) ; la carte ne s'ouvre pas. Un trait commencé
-  hors des cartes reste libre. Le doigt ouvre toujours la carte.
+- **Stylet sur une carte** (outil « Écrire ») : quand une carte montre son
+  écriture (de près), un trait commencé dessus rejoint sa partie écrite,
+  exactement où il a été tracé. Correspondance fixe (`strokeIntoCard`) : le
+  coin de la zone d'écriture de la carte (`cardInkInsets`, partagé avec le
+  dessin de la carte) est l'origine de la page de la note-verso, une unité
+  du tableau vaut une unité de page ; la carte dessine son écriture à
+  l'échelle 1 depuis ce coin, découpée à sa zone (plus de mise à l'échelle
+  sur les bornes de l'écriture : ajouter un trait ne déplace rien). Le
+  trait va dans la plus ancienne note-verso écrite à la main, sinon une
+  nouvelle note (une note tapée ne devient jamais mixte, une tentative de
+  révision jamais une partie écrite) ; « Annuler » le retire
+  (`VergerStore.appendItemInk`). Ailleurs (carte sans écriture, de plus
+  loin, trait qui sortirait d'une page), le trait reste libre. Le stylet
+  n'ouvre pas la carte ; le doigt, si. Une carte créée depuis une écriture
+  est assez grande pour la montrer entière (`cardSizeForInk`).
+- Une vue retenue est ramenée dans les bornes de zoom au lancement.

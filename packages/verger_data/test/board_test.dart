@@ -804,7 +804,8 @@ void main() {
     });
   });
 
-  test('écrire sur une carte : le trait rejoint sa partie écrite', () async {
+  test('écrire sur une carte : partie écrite à la main, jamais une note '
+      'tapée ; annulation', () async {
     final (store, _) = await laidOut();
     final harmonic = await itemNamed(store, 'Oscillateur harmonique');
     const stroke = InkStroke(
@@ -812,19 +813,30 @@ void main() {
       color: 0xFF1F1F1F,
       width: 3.5,
     );
-    // Sans note : une note-verso est créée.
-    final first = await store.appendItemInk(harmonic.id, stroke);
-    expect(first.itemId, harmonic.id);
-    expect(first.ink!.strokes, [stroke]);
-    // Ensuite : la même note s'enrichit.
-    final second = await store.appendItemInk(harmonic.id, stroke);
-    expect(second.id, first.id);
-    expect(second.ink!.strokes, hasLength(2));
     // Une tentative de révision n'est jamais la partie écrite.
-    expect(
-      (await store.notes(itemId: harmonic.id)).where((n) => n.isReviewAttempt),
-      isEmpty,
+    final attempt = await store.createNote(
+      ink: const InkDrawing([stroke]),
+      itemId: harmonic.id,
+      reviewRating: Rating.good,
     );
+    // Une note tapée au clavier reste telle quelle.
+    final typed = await store.createNote(body: 'Texte', itemId: harmonic.id);
+    final first = await store.appendItemInk(harmonic.id, stroke);
+    expect(first.note.id, isNot(typed.id));
+    expect(first.note.ink!.strokes, [stroke]);
+    expect((await store.note(typed.id))!.ink, equals(null));
+    expect(first.note.id, isNot(attempt.id));
+    expect((await store.note(attempt.id))!.ink!.strokes, hasLength(1));
+    // Ensuite : la même note écrite s'enrichit.
+    final second = await store.appendItemInk(harmonic.id, stroke);
+    expect(second.note.id, first.note.id);
+    expect(second.note.ink!.strokes, hasLength(2));
+    // Annuler le second : l'écriture d'avant ; le premier : la note part.
+    await store.undoDeletion(second.undo);
+    expect((await store.note(first.note.id))!.ink!.strokes, hasLength(1));
+    await store.undoDeletion(first.undo);
+    expect(await store.note(first.note.id), equals(null));
+    expect(await store.note(typed.id), isNotNull);
     await expectLater(
       store.appendItemInk(
         harmonic.id,

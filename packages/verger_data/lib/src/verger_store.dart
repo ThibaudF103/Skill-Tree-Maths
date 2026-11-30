@@ -1048,31 +1048,46 @@ class VergerStore {
 
   /// Ajoute un trait (coordonnées d'une page de note) à la partie écrite
   /// de la connaissance [itemId] : sa plus ancienne note-verso écrite à la
-  /// main, sinon sa plus ancienne note-verso, sinon une nouvelle. Renvoie
-  /// la note.
-  Future<Note> appendItemInk(String itemId, InkStroke stroke) =>
-      _db.transaction(() async {
-        if (await item(itemId) == null) throw StateError(_vanished);
-        if (!InkDrawing.isValidStroke(
-          stroke,
-          extent: 2 * InkDrawing.pageWidth,
-        )) {
-          throw ArgumentError('Trait illisible.');
+  /// main, sinon une nouvelle note (une note tapée au clavier ne devient
+  /// jamais mixte). Renvoie la note et de quoi annuler (l'écriture d'avant
+  /// remise, ou la note créée retirée).
+  Future<({Note note, Deletion undo})> appendItemInk(
+    String itemId,
+    InkStroke stroke,
+  ) => _db.transaction(() async {
+    if (await item(itemId) == null) throw StateError(_vanished);
+    if (!fitsNotePage(stroke)) throw ArgumentError('Trait illisible.');
+    final versos = [
+      for (final n in await notes(itemId: itemId))
+        if (!n.isReviewAttempt && !(n.ink?.isEmpty ?? true)) n,
+    ]..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    final target = versos.firstOrNull;
+    if (target == null) {
+      final created = await createNote(
+        itemId: itemId,
+        ink: InkDrawing([stroke]),
+      );
+      return (
+        note: created,
+        undo: Deletion._(() async {
+          await (_db.delete(
+            _db.notes,
+          )..where((n) => n.id.equals(created.id))).go();
+        }),
+      );
+    }
+    final before = target.ink!;
+    await updateNote(target.id, ink: before.add(stroke));
+    return (
+      note: (await note(target.id))!,
+      undo: Deletion._(() async {
+        if (await note(target.id) == null) {
+          throw StateError('La note a été supprimée.');
         }
-        final versos = [
-          for (final n in await notes(itemId: itemId))
-            if (!n.isReviewAttempt) n,
-        ]..sort((a, b) => a.createdAt.compareTo(b.createdAt));
-        final target =
-            versos.where((n) => !(n.ink?.isEmpty ?? true)).firstOrNull ??
-            versos.firstOrNull;
-        if (target == null) {
-          return createNote(itemId: itemId, ink: InkDrawing([stroke]));
-        }
-        final ink = (target.ink ?? InkDrawing.empty).add(stroke);
-        await updateNote(target.id, ink: ink);
-        return (await note(target.id))!;
-      });
+        await updateNote(target.id, ink: before);
+      }),
+    );
+  });
 
   /// Refuse « Non classées » comme parent d'un nœud.
   static void _checkParent(String? parentId) {

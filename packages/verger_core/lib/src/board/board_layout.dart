@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import '../domain/ink.dart';
 import '../domain/item_kind.dart';
 import '../domain/knowledge_item.dart';
 import '../domain/knowledge_node.dart';
@@ -34,6 +35,25 @@ final class BoardLayoutConfig {
   /// Bornes de la taille d'une carte qui grandit avec sa partie écrite.
   static const maxCardWidth = 480.0;
   static const maxCardHeight = 400.0;
+
+  /// Taille d'une carte dont la partie écrite est [ink] (coordonnées de
+  /// page, montrées à l'échelle 1 depuis le coin de la zone d'écriture),
+  /// la zone d'écriture étant entourée de [insetsWidth] × [insetsHeight]
+  /// (marges, ligne du titre) : toute l'écriture est visible, sans
+  /// réduction ; au moins la taille par défaut.
+  BoardSize cardSizeForInk(
+    InkDrawing ink, {
+    required double insetsWidth,
+    required double insetsHeight,
+    double margin = 12,
+  }) {
+    final b = ink.bounds;
+    if (b == null) return (width: cardWidth, height: cardHeight);
+    return (
+      width: math.max(cardWidth, b.right + margin + insetsWidth),
+      height: math.max(cardHeight, b.bottom + margin + insetsHeight),
+    );
+  }
 
   /// Taille d'une carte pour un contenu de [width] × [height] (marges
   /// comprises) : au moins la taille par défaut, au plus les bornes, en
