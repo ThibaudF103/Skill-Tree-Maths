@@ -1046,6 +1046,61 @@ class VergerStore {
     return item;
   });
 
+  /// Ajoute un trait (coordonnées d'une page de note) à la partie écrite
+  /// de la connaissance [itemId] : sa plus ancienne note-verso écrite à la
+  /// main, sinon une nouvelle note (une note tapée au clavier ne devient
+  /// jamais mixte). Renvoie la note et de quoi annuler : seul ce trait est
+  /// retiré (ce qui a été écrit depuis, dans les notes, reste), et la note
+  /// créée pour lui part si elle ne contient rien d'autre.
+  Future<({Note note, Deletion undo})> appendItemInk(
+    String itemId,
+    InkStroke stroke,
+  ) => _db.transaction(() async {
+    if (await item(itemId) == null) throw StateError(_vanished);
+    if (!fitsNotePage(stroke)) throw ArgumentError('Trait illisible.');
+    final versos = [
+      for (final n in await notes(itemId: itemId))
+        if (!n.isReviewAttempt && !(n.ink?.isEmpty ?? true)) n,
+    ]..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    final target = versos.firstOrNull;
+    final Note written;
+    final int index;
+    if (target == null) {
+      written = await createNote(itemId: itemId, ink: InkDrawing([stroke]));
+      index = 0;
+    } else {
+      index = target.ink!.strokes.length;
+      await updateNote(target.id, ink: target.ink!.add(stroke));
+      written = (await note(target.id))!;
+    }
+    // Le trait tel qu'il est enregistré (coordonnées arrondies).
+    final saved = written.ink!.strokes[index];
+    return (
+      note: written,
+      undo: Deletion._(() => _removeItemInk(written.id, saved, index)),
+    );
+  });
+
+  /// Retire le trait [stroke] de la note [noteId] : à l'indice [index] s'il
+  /// y est encore, sinon son dernier exemplaire ; rien s'il a été effacé.
+  /// Une note ne contenant plus rien (créée pour ce trait) est retirée.
+  Future<void> _removeItemInk(String noteId, InkStroke stroke, int index) =>
+      _db.transaction(() async {
+        final current = await note(noteId);
+        if (current == null) throw StateError('La note a été supprimée.');
+        final strokes = [...?current.ink?.strokes];
+        final at = index < strokes.length && strokes[index] == stroke
+            ? index
+            : strokes.lastIndexOf(stroke);
+        if (at < 0) return;
+        strokes.removeAt(at);
+        if (strokes.isEmpty && current.body.trim().isEmpty) {
+          await (_db.delete(_db.notes)..where((n) => n.id.equals(noteId))).go();
+          return;
+        }
+        await updateNote(noteId, ink: InkDrawing(strokes));
+      });
+
   /// Refuse « Non classées » comme parent d'un nœud.
   static void _checkParent(String? parentId) {
     if (parentId == KnowledgeNode.unsortedId) {

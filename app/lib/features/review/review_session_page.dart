@@ -6,6 +6,7 @@ import 'package:verger_core/verger_core.dart';
 import 'package:verger_data/verger_data.dart';
 
 import '../../app/app_scope.dart';
+import '../../ui/dialogs.dart';
 import '../../ui/item_glyph.dart';
 import '../../ui/labels.dart';
 import '../../ui/math_text.dart';
@@ -349,19 +350,16 @@ class _ReviewSessionPageState extends State<ReviewSessionPage> {
           p,
     ];
     if (weak.isEmpty) return;
-    messenger.showSnackBar(
-      SnackBar(
-        duration: const Duration(seconds: 10),
-        content: Text(
-          '« ${item.title} » s\'appuie sur '
-          '${[for (final p in weak.take(3)) '« ${p.title} »', if (weak.length > 3) '${weak.length - 3} autre(s)'].join(', ')}, '
-          '${weak.length > 1 ? 'fragiles ou pas encore vus' : 'fragile ou pas encore vu'}.',
-        ),
-        action: SnackBarAction(
-          label: 'Ajouter à la séance',
-          onPressed: () => _insertNext([for (final p in weak) p.id]),
-        ),
+    showActionSnackBar(
+      messenger,
+      content: Text(
+        '« ${item.title} » s\'appuie sur '
+        '${[for (final p in weak.take(3)) '« ${p.title} »', if (weak.length > 3) '${weak.length - 3} autre(s)'].join(', ')}, '
+        '${weak.length > 1 ? 'fragiles ou pas encore vus' : 'fragile ou pas encore vu'}.',
       ),
+      label: 'Ajouter à la séance',
+      onPressed: () => _insertNext([for (final p in weak) p.id]),
+      duration: const Duration(seconds: 10),
     );
   }
 

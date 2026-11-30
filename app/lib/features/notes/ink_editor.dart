@@ -521,7 +521,10 @@ class _InkEditorState extends State<InkEditor> {
 
   Widget _page(InkEditorController c, ColorScheme scheme) => LayoutBuilder(
     builder: (context, constraints) {
-      final width = math.min(constraints.maxWidth, 1000.0);
+      final width = math.min(
+        constraints.maxWidth,
+        InkDrawing.pageWidth * InkDrawing.maxScale,
+      );
       final scale = width / InkDrawing.pageWidth;
       // Toujours une page de marge sous l'écriture.
       final height = math.max(

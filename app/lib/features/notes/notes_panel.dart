@@ -10,6 +10,7 @@ import '../../ui/dialogs.dart';
 import '../../ui/labels.dart';
 import '../../ui/latex_input.dart';
 import '../../ui/math_text.dart';
+import '../board/board_canvas.dart' show cardInkInsets;
 import '../board/board_focus.dart';
 import '../documents/pickers.dart';
 import '../items/item_detail_page.dart';
@@ -529,24 +530,21 @@ class _NoteEditorState extends State<NoteEditor> {
         title: choice.title,
         body: text ?? '',
         ink: ink,
-        boardSize: bounds == null
+        boardSize: ink == null || bounds == null
             ? null
-            : const BoardLayoutConfig().cardSizeFor(
-                bounds.right + 30,
-                bounds.bottom + 50,
+            : const BoardLayoutConfig().cardSizeForInk(
+                ink,
+                insetsWidth: cardInkInsets.horizontal,
+                insetsHeight: cardInkInsets.vertical,
               ),
         annex: annex,
       );
       _ink.clearSelection();
-      messenger.hideCurrentSnackBar();
-      messenger.showSnackBar(
-        SnackBar(
-          content: const Text('Connaissance créée'),
-          action: SnackBarAction(
-            label: 'Voir sur le tableau',
-            onPressed: () => showOnBoard(navigator, item.id),
-          ),
-        ),
+      showActionSnackBar(
+        messenger,
+        content: const Text('Connaissance créée'),
+        label: 'Voir sur le tableau',
+        onPressed: () => showOnBoard(navigator, item.id),
       );
     } catch (e) {
       messenger.showSnackBar(

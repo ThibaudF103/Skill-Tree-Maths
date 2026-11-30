@@ -803,4 +803,67 @@ void main() {
       await copy.close();
     });
   });
+
+  test('écrire sur une carte : partie écrite à la main, jamais une note '
+      'tapée ; annulation', () async {
+    final (store, _) = await laidOut();
+    final harmonic = await itemNamed(store, 'Oscillateur harmonique');
+    const stroke = InkStroke(
+      points: [(x: 20, y: 20, pressure: 0.5), (x: 60, y: 40, pressure: 0.5)],
+      color: 0xFF1F1F1F,
+      width: 3.5,
+    );
+    // Une tentative de révision n'est jamais la partie écrite.
+    final attempt = await store.createNote(
+      ink: const InkDrawing([stroke]),
+      itemId: harmonic.id,
+      reviewRating: Rating.good,
+    );
+    // Une note tapée au clavier reste telle quelle.
+    final typed = await store.createNote(body: 'Texte', itemId: harmonic.id);
+    final first = await store.appendItemInk(harmonic.id, stroke);
+    expect(first.note.id, isNot(typed.id));
+    expect(first.note.ink!.strokes, [stroke]);
+    expect((await store.note(typed.id))!.ink, equals(null));
+    expect(first.note.id, isNot(attempt.id));
+    expect((await store.note(attempt.id))!.ink!.strokes, hasLength(1));
+    // Ensuite : la même note écrite s'enrichit.
+    final second = await store.appendItemInk(harmonic.id, stroke);
+    expect(second.note.id, first.note.id);
+    expect(second.note.ink!.strokes, hasLength(2));
+    // Annuler le second : l'écriture d'avant ; le premier : la note part.
+    await store.undoDeletion(second.undo);
+    expect((await store.note(first.note.id))!.ink!.strokes, hasLength(1));
+    await store.undoDeletion(first.undo);
+    expect(await store.note(first.note.id), equals(null));
+    expect(await store.note(typed.id), isNotNull);
+    // Annuler ne retire que le trait ajouté : ce qui a été écrit depuis
+    // dans les notes reste.
+    final third = await store.appendItemInk(harmonic.id, stroke);
+    final later = stroke.translate(50, 50);
+    await store.updateNote(
+      third.note.id,
+      ink: (await store.note(third.note.id))!.ink!.add(later),
+    );
+    await store.undoDeletion(third.undo);
+    expect((await store.note(third.note.id))!.ink!.strokes, [later]);
+    // Trait déjà effacé à la main : rien d'autre ne part.
+    final fourth = await store.appendItemInk(harmonic.id, stroke);
+    expect(fourth.note.id, third.note.id);
+    await store.updateNote(third.note.id, ink: InkDrawing([later]));
+    await store.undoDeletion(fourth.undo);
+    expect((await store.note(third.note.id))!.ink!.strokes, [later]);
+    await expectLater(
+      store.appendItemInk(
+        harmonic.id,
+        const InkStroke(
+          points: [(x: double.nan, y: 0, pressure: 0.5)],
+          color: 0,
+          width: 2,
+        ),
+      ),
+      throwsArgumentError,
+    );
+    await store.close();
+  });
 }

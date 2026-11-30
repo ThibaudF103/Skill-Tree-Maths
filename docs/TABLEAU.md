@@ -335,3 +335,39 @@ deux à jour ensemble.
 - Limites : pas de mesure d'images par seconde sur l'iPad dans les tests ;
   les titres de loin ne s'évitent pas entre eux ; le plan ne montre pas
   l'écriture.
+
+## Retours de l'iPad, partie A (corrections rapides)
+
+- **Zoom maximal** : celui de la page de note (`InkDrawing.maxScale`, une
+  unité par pixel au plus, constante partagée par l'éditeur de notes et le
+  tableau) : de près, l'écriture du tableau a la taille de celle des notes.
+- **Annonces qui ne partaient pas** : depuis Flutter 3.29, une SnackBar avec
+  une action reste par défaut jusqu'à un geste (`persist`). Toutes les
+  annonces à action passent désormais par une seule fonction,
+  `showActionSnackBar` (`lib/ui/dialogs.dart`) : elle remplace l'annonce en
+  cours, disparaît d'elle-même (6 s, 8 s pour « Annuler » une suppression)
+  et porte une croix. Corrigé partout (tableau, révision, notes).
+- **Stylet sur une carte** (outil « Écrire ») : quand une carte montre son
+  écriture (de près), un trait commencé dessus rejoint sa partie écrite,
+  exactement où il a été tracé. Correspondance fixe (`strokeIntoCard`) : le
+  coin de la zone d'écriture de la carte (`cardInkInsets`, partagé avec le
+  dessin de la carte) est l'origine de la page de la note-verso, une unité
+  du tableau vaut une unité de page ; la carte dessine son écriture à
+  l'échelle 1 depuis ce coin (ajouter un trait ne déplace rien), **à
+  condition qu'elle y tienne entière** (`inkFitsArea`, `cardInkAtScale`).
+  Sinon — verso écrit dans l'éditeur de notes (jusqu'à 1000 de large),
+  ancienne carte réduite par `cardSizeFor`, écriture plus grande qu'une
+  carte — elle est montrée réduite en entier (comme avant), et la carte ne
+  reçoit pas de traits depuis le tableau. Le trait va dans la plus ancienne
+  note-verso écrite à la main, sinon une nouvelle note (une note tapée ne
+  devient jamais mixte, une tentative de révision jamais une partie
+  écrite) ; « Annuler » ne retire que ce trait (à son indice s'il y est
+  encore, sinon son dernier exemplaire ; ce qui a été écrit depuis dans les
+  notes reste ; la note créée pour lui part si elle est vide)
+  (`VergerStore.appendItemInk`). Ailleurs (carte sans écriture ou montrée
+  réduite, de plus loin, trait qui sortirait d'une page ou de la zone
+  d'écriture), le trait reste libre. Le stylet n'ouvre pas la carte ; le
+  doigt, si. Une carte créée depuis une écriture est assez grande pour la
+  montrer entière, dans la limite de 480 × 400 (`cardSizeForInk`) ; plus
+  grande, l'écriture est montrée réduite.
+- Une vue retenue est ramenée dans les bornes de zoom au lancement.

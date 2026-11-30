@@ -86,4 +86,118 @@ void main() {
     expect(big.width, BoardLayoutConfig.maxCardWidth);
     expect(big.height, 200);
   });
+
+  group('écrire sur une carte', () {
+    test('correspondance fixe : le trait reste où il a été tracé', () {
+      const area = BoardRect(1000, 500, 200, 100);
+      final stroke = InkStroke(
+        points: const [
+          (x: 1010, y: 510, pressure: 0.5),
+          (x: 1350, y: 530, pressure: 0.5),
+        ],
+        color: 0xFF000000,
+        width: 3.5,
+      );
+      final s = strokeIntoCard(stroke, area);
+      expect(s.points.first.x, 10);
+      expect(s.points.first.y, 10);
+      // Au-delà de la carte : points gardés (l'affichage découpe).
+      expect(s.points.last.x, 350);
+      expect(s.width, 3.5);
+      expect(fitsNotePage(s), isTrue);
+      final far = strokeIntoCard(
+        InkStroke(
+          points: const [(x: 9e6, y: 0, pressure: 0.5)],
+          color: 0,
+          width: 3,
+        ),
+        area,
+      );
+      expect(fitsNotePage(far), isFalse);
+      // Mêmes bornes que la lecture d'une note : une page qui s'allonge.
+      final low = InkStroke(
+        points: const [(x: 10, y: 150000, pressure: 0.5)],
+        color: 0,
+        width: 3,
+      );
+      expect(fitsNotePage(low), isTrue);
+      expect(
+        InkDrawing.fromJson(InkDrawing([low]).toJson()).strokes,
+        hasLength(1),
+      );
+      expect(
+        fitsNotePage(
+          InkStroke(
+            points: const [(x: double.nan, y: 0, pressure: 0.5)],
+            color: 0,
+            width: 3,
+          ),
+        ),
+        isFalse,
+      );
+    });
+
+    test('taille d\'une carte écrite : toute l\'écriture visible', () {
+      const ink = InkDrawing([
+        InkStroke(
+          points: [
+            (x: 12, y: 12, pressure: 0.5),
+            (x: 400, y: 300, pressure: 0.5),
+          ],
+          color: 0,
+          width: 2,
+        ),
+      ]);
+      final size = config.cardSizeForInk(
+        ink,
+        insetsWidth: 18,
+        insetsHeight: 38,
+      );
+      expect(size.width, 402 + 12 + 18);
+      expect(size.height, 302 + 12 + 38);
+      expect(
+        config.cardSizeForInk(
+          InkDrawing.empty,
+          insetsWidth: 18,
+          insetsHeight: 38,
+        ),
+        (width: 220.0, height: 96.0),
+      );
+    });
+
+    test('taille d\'une carte écrite : au plus les bornes', () {
+      const ink = InkDrawing([
+        InkStroke(
+          points: [
+            (x: 12, y: 12, pressure: 0.5),
+            (x: 3000, y: 2000, pressure: 0.5),
+          ],
+          color: 0,
+          width: 2,
+        ),
+      ]);
+      final size = config.cardSizeForInk(
+        ink,
+        insetsWidth: 18,
+        insetsHeight: 38,
+      );
+      expect(size, (
+        width: BoardLayoutConfig.maxCardWidth,
+        height: BoardLayoutConfig.maxCardHeight,
+      ));
+      // Trop grande : montrée réduite, sans écriture depuis le tableau.
+      expect(inkFitsArea(ink, size.width - 18, size.height - 38), isFalse);
+    });
+
+    test('écriture qui tient dans une zone à l\'échelle 1', () {
+      final ink = InkDrawing([
+        stroke([(10, 10), (100, 50)]),
+      ]);
+      expect(inkFitsArea(InkDrawing.empty, 10, 10), isTrue);
+      expect(inkFitsArea(ink, 200, 60), isTrue);
+      expect(inkFitsArea(ink, 100, 60), isFalse);
+      expect(inkFitsArea(ink, 200, 50), isFalse);
+      expect(inkFitsArea(ink.translate(-10, 0), 200, 60), isFalse);
+    });
+  });
 }
