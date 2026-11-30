@@ -1065,6 +1065,19 @@ class _FarLabel extends StatelessWidget {
 /// note-verso, à l'échelle 1 (écrire sur une carte, la dessiner, sa taille).
 const cardInkInsets = EdgeInsets.fromLTRB(8, 32, 10, 6);
 
+/// Zone d'écriture de [card], sur le tableau.
+Rect cardInkArea(SceneCard card, Offset origin) =>
+    cardInkInsets.deflateRect(card.rect.shift(origin));
+
+/// Vrai si la carte montre son écriture telle quelle (à l'échelle 1,
+/// depuis le coin de sa zone d'écriture) : elle y tient entière. Seule une
+/// telle carte reçoit les traits écrits sur elle depuis le tableau.
+bool cardInkAtScale(SceneCard card) {
+  final area = cardInkInsets.deflateRect(card.rect);
+  final ink = card.ink;
+  return ink != null && inkFitsArea(ink, area.width, area.height);
+}
+
 /// Couleur de fond d'une carte selon sa maîtrise (comme l'arbre de
 /// compétences) : neutre si nouvelle, de plus en plus soutenue ensuite.
 Color cardColor(SceneCard card, ColorScheme scheme) =>
@@ -1132,18 +1145,38 @@ class BoardCard extends StatelessWidget {
             ],
           ),
         ),
-        // L'écriture à l'échelle du tableau, depuis le coin de la zone
-        // d'écriture (l'origine de la page de note) : un trait reste où il
-        // a été tracé ; ce qui dépasse est découpé.
         Positioned.fill(
           child: Padding(
             padding: insets,
-            child: ClipRect(
-              child: CustomPaint(painter: InkPainter(ink: ink, scale: 1)),
-            ),
+            child: cardInkAtScale(card)
+                // L'écriture à l'échelle du tableau, depuis le coin de la
+                // zone d'écriture (l'origine de la page de note) : un trait
+                // reste où il a été tracé.
+                ? ClipRect(
+                    child: CustomPaint(painter: InkPainter(ink: ink, scale: 1)),
+                  )
+                // Trop grande pour la carte (un verso écrit dans les notes,
+                // une ancienne carte) : réduite pour être vue en entier.
+                : _fitted(ink),
           ),
         ),
       ],
+    );
+  }
+
+  /// L'écriture [ink] réduite pour tenir entière dans la zone.
+  static Widget _fitted(InkDrawing ink) {
+    final b = ink.bounds;
+    if (b == null) return const SizedBox.shrink();
+    return FittedBox(
+      fit: BoxFit.contain,
+      child: SizedBox(
+        width: b.right - b.left,
+        height: b.bottom - b.top,
+        child: CustomPaint(
+          painter: InkPainter(ink: ink.translate(-b.left, -b.top), scale: 1),
+        ),
+      ),
     );
   }
 

@@ -142,7 +142,7 @@ void main() {
         InkStroke(
           points: [
             (x: 12, y: 12, pressure: 0.5),
-            (x: 700, y: 300, pressure: 0.5),
+            (x: 400, y: 300, pressure: 0.5),
           ],
           color: 0,
           width: 2,
@@ -153,7 +153,7 @@ void main() {
         insetsWidth: 18,
         insetsHeight: 38,
       );
-      expect(size.width, 702 + 12 + 18);
+      expect(size.width, 402 + 12 + 18);
       expect(size.height, 302 + 12 + 38);
       expect(
         config.cardSizeForInk(
@@ -163,6 +163,41 @@ void main() {
         ),
         (width: 220.0, height: 96.0),
       );
+    });
+
+    test('taille d\'une carte écrite : au plus les bornes', () {
+      const ink = InkDrawing([
+        InkStroke(
+          points: [
+            (x: 12, y: 12, pressure: 0.5),
+            (x: 3000, y: 2000, pressure: 0.5),
+          ],
+          color: 0,
+          width: 2,
+        ),
+      ]);
+      final size = config.cardSizeForInk(
+        ink,
+        insetsWidth: 18,
+        insetsHeight: 38,
+      );
+      expect(size, (
+        width: BoardLayoutConfig.maxCardWidth,
+        height: BoardLayoutConfig.maxCardHeight,
+      ));
+      // Trop grande : montrée réduite, sans écriture depuis le tableau.
+      expect(inkFitsArea(ink, size.width - 18, size.height - 38), isFalse);
+    });
+
+    test('écriture qui tient dans une zone à l\'échelle 1', () {
+      final ink = InkDrawing([
+        stroke([(10, 10), (100, 50)]),
+      ]);
+      expect(inkFitsArea(InkDrawing.empty, 10, 10), isTrue);
+      expect(inkFitsArea(ink, 200, 60), isTrue);
+      expect(inkFitsArea(ink, 100, 60), isFalse);
+      expect(inkFitsArea(ink, 200, 50), isFalse);
+      expect(inkFitsArea(ink.translate(-10, 0), 200, 60), isFalse);
     });
   });
 }

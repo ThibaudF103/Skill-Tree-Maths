@@ -206,6 +206,72 @@ void main() {
     await unmountTestApp(tester);
   });
 
+  testWidgets('écriture trop grande pour la carte (verso des notes) : '
+      'montrée réduite en entier, le trait reste libre', (tester) async {
+    final store = await pumpTestApp(
+      tester,
+      seed: (store) async {
+        await seed(store);
+        final res = (await store.allItems()).firstWhere(
+          (i) => i.title == 'Résonance',
+        );
+        // Un verso écrit dans l'éditeur de notes : toute une page.
+        await store.createNote(
+          itemId: res.id,
+          ink: const InkDrawing([
+            InkStroke(
+              points: [
+                (x: 40, y: 40, pressure: 0.5),
+                (x: 900, y: 700, pressure: 0.5),
+              ],
+              color: 0xFF1F1F1F,
+              width: 3.5,
+            ),
+          ]),
+        );
+      },
+    );
+    await tester.tap(find.text('Tableau'));
+    await settle(tester);
+    await tester.tap(find.text('Édition'));
+    await settle(tester);
+    await tester.tap(find.text('Écrire'));
+    await settle(tester);
+    final res = await itemNamed(tester, store, 'Résonance');
+    final card = find.byKey(ValueKey('card ${res.id}'));
+    // Réduite pour être vue en entier, pas découpée au coin.
+    expect(
+      find.descendant(of: card, matching: find.byType(FittedBox)),
+      findsOneWidget,
+    );
+    final area = cardInkInsets.deflateRect(cardRect(tester, res.id));
+    final start = area.center;
+    await pen(tester, [start, start + const Offset(30, 8)]);
+    expect(await tester.runAsync(store.boardStrokes), hasLength(1));
+    final note = (await tester.runAsync(
+      () => store.notes(itemId: res.id),
+    ))!.single;
+    expect(note.ink!.strokes, hasLength(1));
+    await unmountTestApp(tester);
+  });
+
+  testWidgets('écriture qui tient dans la carte : telle quelle', (
+    tester,
+  ) async {
+    final store = await openWriting(tester);
+    final res = await itemNamed(tester, store, 'Résonance');
+    final card = find.byKey(ValueKey('card ${res.id}'));
+    expect(
+      find.descendant(of: card, matching: find.byType(FittedBox)),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: card, matching: find.byType(ClipRect)),
+      findsWidgets,
+    );
+    await unmountTestApp(tester);
+  });
+
   testWidgets('vue retenue hors bornes : ramenée au zoom maximal', (
     tester,
   ) async {

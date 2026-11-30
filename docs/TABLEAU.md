@@ -353,13 +353,21 @@ deux à jour ensemble.
   coin de la zone d'écriture de la carte (`cardInkInsets`, partagé avec le
   dessin de la carte) est l'origine de la page de la note-verso, une unité
   du tableau vaut une unité de page ; la carte dessine son écriture à
-  l'échelle 1 depuis ce coin, découpée à sa zone (plus de mise à l'échelle
-  sur les bornes de l'écriture : ajouter un trait ne déplace rien). Le
-  trait va dans la plus ancienne note-verso écrite à la main, sinon une
-  nouvelle note (une note tapée ne devient jamais mixte, une tentative de
-  révision jamais une partie écrite) ; « Annuler » le retire
-  (`VergerStore.appendItemInk`). Ailleurs (carte sans écriture, de plus
-  loin, trait qui sortirait d'une page), le trait reste libre. Le stylet
-  n'ouvre pas la carte ; le doigt, si. Une carte créée depuis une écriture
-  est assez grande pour la montrer entière (`cardSizeForInk`).
+  l'échelle 1 depuis ce coin (ajouter un trait ne déplace rien), **à
+  condition qu'elle y tienne entière** (`inkFitsArea`, `cardInkAtScale`).
+  Sinon — verso écrit dans l'éditeur de notes (jusqu'à 1000 de large),
+  ancienne carte réduite par `cardSizeFor`, écriture plus grande qu'une
+  carte — elle est montrée réduite en entier (comme avant), et la carte ne
+  reçoit pas de traits depuis le tableau. Le trait va dans la plus ancienne
+  note-verso écrite à la main, sinon une nouvelle note (une note tapée ne
+  devient jamais mixte, une tentative de révision jamais une partie
+  écrite) ; « Annuler » ne retire que ce trait (à son indice s'il y est
+  encore, sinon son dernier exemplaire ; ce qui a été écrit depuis dans les
+  notes reste ; la note créée pour lui part si elle est vide)
+  (`VergerStore.appendItemInk`). Ailleurs (carte sans écriture ou montrée
+  réduite, de plus loin, trait qui sortirait d'une page ou de la zone
+  d'écriture), le trait reste libre. Le stylet n'ouvre pas la carte ; le
+  doigt, si. Une carte créée depuis une écriture est assez grande pour la
+  montrer entière, dans la limite de 480 × 400 (`cardSizeForInk`) ; plus
+  grande, l'écriture est montrée réduite.
 - Une vue retenue est ramenée dans les bornes de zoom au lancement.

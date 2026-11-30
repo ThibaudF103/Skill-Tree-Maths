@@ -837,6 +837,22 @@ void main() {
     await store.undoDeletion(first.undo);
     expect(await store.note(first.note.id), equals(null));
     expect(await store.note(typed.id), isNotNull);
+    // Annuler ne retire que le trait ajouté : ce qui a été écrit depuis
+    // dans les notes reste.
+    final third = await store.appendItemInk(harmonic.id, stroke);
+    final later = stroke.translate(50, 50);
+    await store.updateNote(
+      third.note.id,
+      ink: (await store.note(third.note.id))!.ink!.add(later),
+    );
+    await store.undoDeletion(third.undo);
+    expect((await store.note(third.note.id))!.ink!.strokes, [later]);
+    // Trait déjà effacé à la main : rien d'autre ne part.
+    final fourth = await store.appendItemInk(harmonic.id, stroke);
+    expect(fourth.note.id, third.note.id);
+    await store.updateNote(third.note.id, ink: InkDrawing([later]));
+    await store.undoDeletion(fourth.undo);
+    expect((await store.note(third.note.id))!.ink!.strokes, [later]);
     await expectLater(
       store.appendItemInk(
         harmonic.id,

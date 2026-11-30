@@ -84,3 +84,15 @@ bool fitsNotePage(InkStroke stroke) =>
           p.pressure >= 0 &&
           p.pressure <= 1,
     );
+
+/// Vrai si l'écriture [ink] (coordonnées de page) tient entière dans une
+/// zone d'écriture de [width] × [height] montrée à l'échelle 1 depuis son
+/// coin. Sinon (un verso écrit dans l'éditeur de notes, une ancienne carte
+/// réduite, une écriture trop grande pour une carte) la carte la montre
+/// réduite pour la voir en entier, et on n'y écrit pas depuis le tableau :
+/// le trait n'atterrirait pas où il a été tracé.
+bool inkFitsArea(InkDrawing ink, double width, double height) {
+  final b = ink.bounds;
+  return b == null ||
+      (b.left >= 0 && b.top >= 0 && b.right <= width && b.bottom <= height);
+}

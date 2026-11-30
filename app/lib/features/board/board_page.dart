@@ -888,15 +888,16 @@ class _BoardPageState extends State<BoardPage>
     final local = scene == null
         ? null
         : Offset(at.x - scene.origin.dx, at.y - scene.origin.dy);
-    // Seulement une carte qui montre son écriture (de près) : ailleurs, le
-    // trait n'atterrirait pas où il a été tracé ; il reste libre.
+    // Seulement une carte qui montre son écriture telle quelle (de près,
+    // à l'échelle 1) : ailleurs, le trait n'atterrirait pas où il a été
+    // tracé ; il reste libre.
     final onCard =
         mode != _InkMode.write ||
             local == null ||
             BoardDetail.of(_scale) != BoardDetail.near
         ? null
         : scene!.cards
-              .where((c) => c.ink != null && c.rect.contains(local))
+              .where((c) => c.rect.contains(local) && cardInkAtScale(c))
               .lastOrNull;
     _suppressTap = true;
     setState(() {
@@ -1022,7 +1023,9 @@ class _BoardPageState extends State<BoardPage>
 
   /// Trait écrit sur la carte [card] : il rejoint sa partie écrite (la
   /// note-verso), exactement où il a été tracé ; « Annuler » le retire. Un
-  /// trait qui sortirait d'une page de note reste libre sur le tableau.
+  /// trait qui sortirait d'une page de note ou de la zone d'écriture de la
+  /// carte (elle ne la montrerait plus telle quelle) reste libre sur le
+  /// tableau.
   Future<void> _writeOnCard(SceneCard card, _InkGesture g) async {
     final scene = _scene;
     final store = AppScope.of(context).store;
@@ -1031,7 +1034,7 @@ class _BoardPageState extends State<BoardPage>
       _clearLive(g.live);
       return;
     }
-    final area = cardInkInsets.deflateRect(card.rect.shift(scene.origin));
+    final area = cardInkArea(card, scene.origin);
     final raw = InkStroke(
       points: List.unmodifiable(g.points),
       color: inkColors.first.color,
@@ -1042,7 +1045,9 @@ class _BoardPageState extends State<BoardPage>
       BoardRect(area.left, area.top, area.width, area.height),
     );
     try {
-      if (!fitsNotePage(stroke)) {
+      final ink = card.ink ?? InkDrawing.empty;
+      if (!fitsNotePage(stroke) ||
+          !inkFitsArea(ink.add(stroke), area.width, area.height)) {
         await store.addBoardStroke(raw, lessonId: _lessonId);
         return;
       }

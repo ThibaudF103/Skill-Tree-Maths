@@ -40,7 +40,9 @@ final class BoardLayoutConfig {
   /// page, montrées à l'échelle 1 depuis le coin de la zone d'écriture),
   /// la zone d'écriture étant entourée de [insetsWidth] × [insetsHeight]
   /// (marges, ligne du titre) : toute l'écriture est visible, sans
-  /// réduction ; au moins la taille par défaut.
+  /// réduction ; au moins la taille par défaut, au plus les bornes
+  /// ([maxCardWidth] × [maxCardHeight]) : une écriture plus grande est
+  /// montrée réduite (voir `inkFitsArea`).
   BoardSize cardSizeForInk(
     InkDrawing ink, {
     required double insetsWidth,
@@ -50,8 +52,12 @@ final class BoardLayoutConfig {
     final b = ink.bounds;
     if (b == null) return (width: cardWidth, height: cardHeight);
     return (
-      width: math.max(cardWidth, b.right + margin + insetsWidth),
-      height: math.max(cardHeight, b.bottom + margin + insetsHeight),
+      width: (b.right + margin + insetsWidth)
+          .clamp(cardWidth, maxCardWidth)
+          .toDouble(),
+      height: (b.bottom + margin + insetsHeight)
+          .clamp(cardHeight, maxCardHeight)
+          .toDouble(),
     );
   }
 
