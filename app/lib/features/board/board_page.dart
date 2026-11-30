@@ -35,7 +35,10 @@ class BoardPage extends StatefulWidget {
 
   /// Zoom permis.
   static const minScale = 0.02;
-  static const maxScale = 2.5;
+
+  /// Au plus l'échelle de la page de note : l'écriture a la même taille
+  /// qu'en prise de notes.
+  static const maxScale = InkDrawing.maxScale;
 
   @override
   State<BoardPage> createState() => _BoardPageState();
@@ -728,16 +731,12 @@ class _BoardPageState extends State<BoardPage>
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _selectedLink = null);
     final deletion = await store.removeLink(link);
-    messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(
-      SnackBar(
-        content: const Text('Lien supprimé'),
-        action: SnackBarAction(
-          label: 'Annuler',
-          onPressed: () =>
-              _undo(store, messenger, () => store.undoDeletion(deletion)),
-        ),
-      ),
+    showActionSnackBar(
+      messenger,
+      content: const Text('Lien supprimé'),
+      label: 'Annuler',
+      onPressed: () =>
+          _undo(store, messenger, () => store.undoDeletion(deletion)),
     );
   }
 
@@ -834,17 +833,13 @@ class _BoardPageState extends State<BoardPage>
     final link = (fromId: g.fromId, toId: target.item.id, type: type);
     try {
       await store.addLink(link);
-      messenger.hideCurrentSnackBar();
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text('Lien « ${linkLabel(type)} » ajouté'),
-          action: SnackBarAction(
-            label: 'Annuler',
-            onPressed: () => _undo(store, messenger, () async {
-              await store.removeLink(link);
-            }),
-          ),
-        ),
+      showActionSnackBar(
+        messenger,
+        content: Text('Lien « ${linkLabel(type)} » ajouté'),
+        label: 'Annuler',
+        onPressed: () => _undo(store, messenger, () async {
+          await store.removeLink(link);
+        }),
       );
     } catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(_errorMessage(e))));
@@ -885,11 +880,22 @@ class _BoardPageState extends State<BoardPage>
       );
       return;
     }
+    // Un trait commencé sur une carte va dans sa partie écrite ; un stylet
+    // posé sur une carte ne l'ouvre pas (seul le doigt l'ouvre).
+    final scene = _scene;
+    final local = scene == null
+        ? null
+        : Offset(at.x - scene.origin.dx, at.y - scene.origin.dy);
+    final onCard = mode != _InkMode.write || local == null
+        ? null
+        : scene!.cards.where((c) => c.rect.contains(local)).lastOrNull;
+    _suppressTap = true;
     setState(() {
       _ink = _InkGesture(
         pointer: event.pointer,
         mode: mode,
         matrix: _controller.value.clone(),
+        card: onCard,
       );
       if (mode == _InkMode.lasso) _selected = const {};
     });
@@ -957,6 +963,11 @@ class _BoardPageState extends State<BoardPage>
     switch (g.mode) {
       case _InkMode.write:
         if (g.points.isEmpty) return;
+        final card = g.card;
+        if (card != null) {
+          await _writeOnCard(card, g);
+          return;
+        }
         try {
           final saved = await store.addBoardStroke(
             InkStroke(
@@ -990,17 +1001,49 @@ class _BoardPageState extends State<BoardPage>
       case _InkMode.erase:
         if (g.erased.isEmpty) return;
         final deletion = await store.deleteBoardStrokes(g.erased);
-        messenger.hideCurrentSnackBar();
-        messenger.showSnackBar(
-          SnackBar(
-            content: const Text('Écriture effacée'),
-            action: SnackBarAction(
-              label: 'Annuler',
-              onPressed: () =>
-                  _undo(store, messenger, () => store.undoDeletion(deletion)),
-            ),
-          ),
+        showActionSnackBar(
+          messenger,
+          content: const Text('Écriture effacée'),
+          label: 'Annuler',
+          onPressed: () =>
+              _undo(store, messenger, () => store.undoDeletion(deletion)),
         );
+    }
+  }
+
+  /// Trait écrit sur la carte [card] : il rejoint sa partie écrite (la
+  /// note-verso), à l'échelle où la carte la montre.
+  Future<void> _writeOnCard(SceneCard card, _InkGesture g) async {
+    final scene = _scene;
+    final store = AppScope.of(context).store;
+    final messenger = ScaffoldMessenger.of(context);
+    if (scene == null) {
+      _clearLive(g.live);
+      return;
+    }
+    final r = card.rect.shift(scene.origin);
+    // Zone de l'écriture dans la carte (marges, ligne du titre).
+    final area = BoardRect(
+      r.left + 8,
+      r.top + 8 + 24,
+      r.width - 18,
+      math.max(1, r.height - 14 - 24),
+    );
+    final stroke = strokeIntoCard(
+      InkStroke(
+        points: List.unmodifiable(g.points),
+        color: inkColors.first.color,
+        width: _strokeWidth,
+      ),
+      area,
+      card.ink,
+    );
+    try {
+      await store.appendItemInk(card.item.id, stroke);
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(_errorMessage(e))));
+    } finally {
+      _clearLive(g.live);
     }
   }
 
@@ -1034,16 +1077,12 @@ class _BoardPageState extends State<BoardPage>
       _selected = const {};
     });
     final deletion = await store.deleteBoardStrokes(ids);
-    messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(
-      SnackBar(
-        content: const Text('Écriture effacée'),
-        action: SnackBarAction(
-          label: 'Annuler',
-          onPressed: () =>
-              _undo(store, messenger, () => store.undoDeletion(deletion)),
-        ),
-      ),
+    showActionSnackBar(
+      messenger,
+      content: const Text('Écriture effacée'),
+      label: 'Annuler',
+      onPressed: () =>
+          _undo(store, messenger, () => store.undoDeletion(deletion)),
     );
   }
 
@@ -1497,15 +1536,12 @@ class _BoardPageState extends State<BoardPage>
           _awaitingGeneration = undo.generation;
         }
       });
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(message),
-          action: SnackBarAction(
-            label: 'Annuler',
-            onPressed: () =>
-                _undo(store, messenger, () => store.undoBoardEdit(undo)),
-          ),
-        ),
+      showActionSnackBar(
+        messenger,
+        content: Text(message),
+        label: 'Annuler',
+        onPressed: () =>
+            _undo(store, messenger, () => store.undoBoardEdit(undo)),
       );
     } catch (e) {
       if (!mounted) return;
@@ -1543,17 +1579,14 @@ class _BoardPageState extends State<BoardPage>
       final before = await store.moveLessonRef(lessonId, ref.itemId, to);
       messenger.hideCurrentSnackBar();
       if (before != null) {
-        messenger.showSnackBar(
-          SnackBar(
-            content: const Text('Référence déplacée'),
-            action: SnackBarAction(
-              label: 'Annuler',
-              onPressed: () => _undo(
-                store,
-                messenger,
-                () => store.moveLessonRef(lessonId, ref.itemId, before),
-              ),
-            ),
+        showActionSnackBar(
+          messenger,
+          content: const Text('Référence déplacée'),
+          label: 'Annuler',
+          onPressed: () => _undo(
+            store,
+            messenger,
+            () => store.moveLessonRef(lessonId, ref.itemId, before),
           ),
         );
       }
@@ -1602,19 +1635,15 @@ class _BoardPageState extends State<BoardPage>
     if (lesson == null || !mounted) return;
     final added = await store.addLessonRefs(lesson.id, ids);
     setState(() => _picked = const {});
-    messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(
-          added.length <= 1
-              ? '${added.length} carte ajoutée à « ${lesson.title} »'
-              : '${added.length} cartes ajoutées à « ${lesson.title} »',
-        ),
-        action: SnackBarAction(
-          label: 'Ouvrir',
-          onPressed: () => _switchBoard(lesson.id),
-        ),
+    showActionSnackBar(
+      messenger,
+      content: Text(
+        added.length <= 1
+            ? '${added.length} carte ajoutée à « ${lesson.title} »'
+            : '${added.length} cartes ajoutées à « ${lesson.title} »',
       ),
+      label: 'Ouvrir',
+      onPressed: () => _switchBoard(lesson.id),
     );
   }
 
@@ -1653,16 +1682,12 @@ class _BoardPageState extends State<BoardPage>
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _refSelected = null);
     final deletion = await store.removeLessonRef(lessonId, itemId);
-    messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(
-      SnackBar(
-        content: const Text('Retirée de la leçon (la carte reste)'),
-        action: SnackBarAction(
-          label: 'Annuler',
-          onPressed: () =>
-              _undo(store, messenger, () => store.undoDeletion(deletion)),
-        ),
-      ),
+    showActionSnackBar(
+      messenger,
+      content: const Text('Retirée de la leçon (la carte reste)'),
+      label: 'Annuler',
+      onPressed: () =>
+          _undo(store, messenger, () => store.undoDeletion(deletion)),
     );
   }
 
@@ -1693,18 +1718,12 @@ class _BoardPageState extends State<BoardPage>
     final messenger = ScaffoldMessenger.of(context);
     _switchBoard(null);
     final deletion = await store.deleteLesson(lesson.id);
-    messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(
-          'Leçon « ${lesson.title} » supprimée (les cartes restent)',
-        ),
-        action: SnackBarAction(
-          label: 'Annuler',
-          onPressed: () =>
-              _undo(store, messenger, () => store.undoDeletion(deletion)),
-        ),
-      ),
+    showActionSnackBar(
+      messenger,
+      content: Text('Leçon « ${lesson.title} » supprimée (les cartes restent)'),
+      label: 'Annuler',
+      onPressed: () =>
+          _undo(store, messenger, () => store.undoDeletion(deletion)),
     );
   }
 
@@ -2279,7 +2298,11 @@ class _InkGesture {
     required this.pointer,
     required this.mode,
     required this.matrix,
+    this.card,
   });
+
+  /// Carte sous le début du trait : il ira dans sa partie écrite.
+  final SceneCard? card;
 
   final int pointer;
   final _InkMode mode;

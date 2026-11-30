@@ -803,4 +803,39 @@ void main() {
       await copy.close();
     });
   });
+
+  test('écrire sur une carte : le trait rejoint sa partie écrite', () async {
+    final (store, _) = await laidOut();
+    final harmonic = await itemNamed(store, 'Oscillateur harmonique');
+    const stroke = InkStroke(
+      points: [(x: 20, y: 20, pressure: 0.5), (x: 60, y: 40, pressure: 0.5)],
+      color: 0xFF1F1F1F,
+      width: 3.5,
+    );
+    // Sans note : une note-verso est créée.
+    final first = await store.appendItemInk(harmonic.id, stroke);
+    expect(first.itemId, harmonic.id);
+    expect(first.ink!.strokes, [stroke]);
+    // Ensuite : la même note s'enrichit.
+    final second = await store.appendItemInk(harmonic.id, stroke);
+    expect(second.id, first.id);
+    expect(second.ink!.strokes, hasLength(2));
+    // Une tentative de révision n'est jamais la partie écrite.
+    expect(
+      (await store.notes(itemId: harmonic.id)).where((n) => n.isReviewAttempt),
+      isEmpty,
+    );
+    await expectLater(
+      store.appendItemInk(
+        harmonic.id,
+        const InkStroke(
+          points: [(x: double.nan, y: 0, pressure: 0.5)],
+          color: 0,
+          width: 2,
+        ),
+      ),
+      throwsArgumentError,
+    );
+    await store.close();
+  });
 }

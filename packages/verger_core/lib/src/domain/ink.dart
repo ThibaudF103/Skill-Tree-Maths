@@ -164,6 +164,12 @@ final class InkDrawing {
   /// Largeur de la page, en unités.
   static const double pageWidth = 1000;
 
+  /// Échelle d'affichage maximale de l'écriture (pixels par unité) : celle
+  /// de la page de note, qui ne s'agrandit pas au-delà de [pageWidth]
+  /// pixels. Le tableau ne zoome pas plus : l'écriture y garde la taille
+  /// qu'elle a dans les notes.
+  static const double maxScale = 1;
+
   final List<InkStroke> strokes;
 
   bool get isEmpty => strokes.isEmpty;

@@ -335,3 +335,20 @@ deux à jour ensemble.
 - Limites : pas de mesure d'images par seconde sur l'iPad dans les tests ;
   les titres de loin ne s'évitent pas entre eux ; le plan ne montre pas
   l'écriture.
+
+## Retours de l'iPad, partie A (corrections rapides)
+
+- **Zoom maximal** : celui de la page de note (`InkDrawing.maxScale`, une
+  unité par pixel au plus, constante partagée par l'éditeur de notes et le
+  tableau) : de près, l'écriture du tableau a la taille de celle des notes.
+- **Annonces qui ne partaient pas** : depuis Flutter 3.29, une SnackBar avec
+  une action reste par défaut jusqu'à un geste (`persist`). Toutes les
+  annonces à action passent désormais par une seule fonction,
+  `showActionSnackBar` (`lib/ui/dialogs.dart`) : elle remplace l'annonce en
+  cours, disparaît d'elle-même (6 s, 8 s pour « Annuler » une suppression)
+  et porte une croix. Corrigé partout (tableau, révision, notes).
+- **Stylet sur une carte** (outil « Écrire ») : un trait commencé sur une
+  carte rejoint sa partie écrite (la note-verso, même modèle d'écriture que
+  les notes), à l'échelle où la carte la montre (`strokeIntoCard`,
+  `VergerStore.appendItemInk`) ; la carte ne s'ouvre pas. Un trait commencé
+  hors des cartes reste libre. Le doigt ouvre toujours la carte.
