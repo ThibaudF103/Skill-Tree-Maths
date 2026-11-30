@@ -190,11 +190,12 @@ deux à jour ensemble.
   création (bornée entre la taille par défaut et 480 × 400, proportions
   gardées). La mise en page et l'édition utilisent les vraies tailles pour
   les chevauchements (cartes de tailles différentes rangées par étagères).
-- **Gestes** (mode « Édition ») : outil « Écrire » — le stylet ou la souris
-  écrit, le bout gomme du stylet efface (avec « Annuler »), le doigt déplace
-  la vue, deux doigts zooment ; outil « Lasso » — le stylet ou la souris
-  entoure des traits (pris si la moitié de leurs points est dans le lasso),
-  puis « Créer une connaissance », « Effacer » ou « Désélectionner ».
+- **Gestes** (mode « Édition ») : outil « Écrire » — la palette des notes
+  (voir « partie B ») : stylo, surligneur, gomme, lasso ; le bout gomme du
+  stylet efface ; le doigt déplace la vue (sauf « Écrire au doigt »), deux
+  doigts zooment. Au lasso, le stylet ou la souris entoure des traits (pris
+  si la moitié de leurs points est dans le lasso), puis « Créer une
+  connaissance », « Effacer » ou « Désélectionner ».
 - **Créer depuis le tableau** : titre facultatif (à défaut, « Connaissance
   manuscrite »), type ; nœud : la région la plus profonde sous le centre de
   la sélection, « Non classées » hors de toute région (modifiable). La carte
@@ -371,3 +372,37 @@ deux à jour ensemble.
   montrer entière, dans la limite de 480 × 400 (`cardSizeForInk`) ; plus
   grande, l'écriture est montrée réduite.
 - Une vue retenue est ramenée dans les bornes de zoom au lancement.
+
+## Retours de l'iPad, partie B (outils communs)
+
+- **Un seul outil d'écriture** pour les notes et le tableau
+  (`lib/features/notes/ink_tools.dart`) : les couleurs, épaisseurs,
+  surligneur et rayon de gomme (`inkColors`, `inkWidths`,
+  `inkHighlighterColor/Width`, `inkEraserRadius`), l'état des outils
+  (`InkTools` : outil, outil précédent, couleur, épaisseur, écriture au
+  doigt), la règle de la paume (`inkPointerDraws` : stylet et souris
+  écrivent, le doigt seulement avec « Écrire au doigt »), la pression
+  (`inkPressure`), le filtre des points trop proches (`inkTooClose`), la
+  gomme qui efface tout le long du geste (`inkEraserPath`), le dessin du
+  lasso et du halo des traits pris (`paintLasso`, `paintSelectionHalo`) et
+  la **palette flottante** (`InkPalette` : « Annuler » / « Rétablir » en
+  haut à droite, bouton rond en bas à droite qui déplie stylo, surligneur,
+  gomme, lasso, couleurs, épaisseurs, « Écrire au doigt » puis les actions
+  propres à la surface ; gestes de l'Apple Pencil : gomme, outil précédent,
+  palette).
+- **Notes** : `InkEditorController` garde son interface mais délègue les
+  outils à `InkTools` ; `InkEditor` pose `InkPalette` sur la page, avec
+  « Tout effacer » comme action propre. Comportement inchangé.
+- **Tableau** : plus de mode « Lasso » à part ni de stylo fixe ; le mode
+  « Écrire » affiche la même palette (sous les boutons d'édition, son bouton
+  au-dessus de « Recentrer ») et écrit avec l'outil, la couleur et
+  l'épaisseur choisis (surligneur compris). « Annuler » / « Rétablir »
+  portent sur l'écriture du tableau affiché : trait libre, gomme, « Effacer »
+  la sélection, trait écrit sur une carte (historique vidé en changeant de
+  tableau). Les annonces « Annuler » de ces gestes sont remplacées par ces
+  boutons ; écrire sur une carte affiche encore « Écrit sur … », brièvement.
+  Restent propres au tableau : les liens, la création de cartes depuis le
+  lasso, le mode édition, l'écriture sur une carte.
+- Limites : l'historique du tableau ne survit pas à la fermeture du
+  tableau ; la gomme du tableau retire des traits entiers (comme dans une
+  note), pas des morceaux.

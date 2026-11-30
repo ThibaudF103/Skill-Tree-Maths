@@ -10,6 +10,7 @@ import 'package:verger_core/verger_core.dart';
 import '../../ui/item_glyph.dart';
 import '../../ui/labels.dart';
 import '../../ui/math_text.dart';
+import '../notes/ink_tools.dart';
 import '../notes/ink_view.dart';
 
 /// Niveau de détail du tableau selon le zoom (zoom sémantique).
@@ -775,6 +776,7 @@ class _BoardCanvasState extends State<BoardCanvas> {
                     widget.lasso,
                     scene.origin,
                     Theme.of(context).colorScheme.primary,
+                    view.scale,
                   ),
                 ),
               ),
@@ -1336,20 +1338,16 @@ class _StrokesPainter extends CustomPainter {
     if (strokes.isEmpty) return;
     canvas.save();
     canvas.translate(-origin.dx, -origin.dy);
-    final halo = Paint()
-      ..color = accent.withValues(alpha: 0.25)
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-    for (final s in strokes) {
-      if (!selected.contains(s.id) || s.stroke.points.length < 2) continue;
-      final a = s.absolute;
-      final path = Path()..moveTo(a.points.first.x, a.points.first.y);
-      for (final p in a.points.skip(1)) {
-        path.lineTo(p.x, p.y);
-      }
-      canvas.drawPath(path, halo..strokeWidth = a.width * 4 + 8);
-    }
+    // Même halo que dans une note.
+    paintSelectionHalo(
+      canvas,
+      [
+        for (final s in strokes)
+          if (selected.contains(s.id)) s.absolute,
+      ],
+      1,
+      accent,
+    );
     final key = tolerance <= 0 ? -1000 : level;
     for (final s in strokes) {
       final cache = _pictures[s] ??= {};
@@ -1390,13 +1388,16 @@ class _StrokesPainter extends CustomPainter {
 
 /// Trait en cours et lasso, redessinés à chaque point sans reconstruire.
 class _LiveInkPainter extends CustomPainter {
-  _LiveInkPainter(this.stroke, this.lasso, this.origin, this.accent)
+  _LiveInkPainter(this.stroke, this.lasso, this.origin, this.accent, this.scale)
     : super(repaint: Listenable.merge([?stroke, ?lasso]));
 
   final ValueListenable<InkStroke?>? stroke;
   final ValueListenable<List<InkVertex>>? lasso;
   final Offset origin;
   final Color accent;
+
+  /// Zoom de la vue.
+  final double scale;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1410,28 +1411,24 @@ class _LiveInkPainter extends CustomPainter {
         current: live,
       ).paint(canvas, size);
     }
-    final points = lasso?.value ?? const [];
-    if (points.length > 1) {
-      final path = Path()..moveTo(points.first.x, points.first.y);
-      for (final p in points.skip(1)) {
-        path.lineTo(p.x, p.y);
-      }
-      path.close();
-      canvas.drawPath(path, Paint()..color = accent.withValues(alpha: 0.08));
-      canvas.drawPath(
-        path,
-        Paint()
-          ..color = accent
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2,
-      );
-    }
+    // Même lasso que dans une note ; trait d'épaisseur constante à
+    // l'écran.
+    paintLasso(
+      canvas,
+      lasso?.value ?? const [],
+      1,
+      accent,
+      lineWidth: 2 / scale,
+    );
     canvas.restore();
   }
 
   @override
   bool shouldRepaint(_LiveInkPainter old) =>
-      old.stroke != stroke || old.lasso != lasso || old.origin != origin;
+      old.stroke != stroke ||
+      old.lasso != lasso ||
+      old.origin != origin ||
+      old.scale != scale;
 }
 
 /// Poignée de liaison : un petit disque au bord d'une carte, d'où l'on tire

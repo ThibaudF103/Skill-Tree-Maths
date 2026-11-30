@@ -12,7 +12,7 @@ import '../../ui/graph_viewer.dart';
 import '../documents/pickers.dart';
 import '../items/item_detail_page.dart';
 import '../items/written_item_dialog.dart';
-import '../notes/ink_editor.dart' show inkColors;
+import '../notes/ink_tools.dart';
 import '../trees/trees_page.dart';
 import 'board_canvas.dart';
 import 'board_focus.dart';
@@ -49,12 +49,11 @@ enum BoardTool {
   /// Déplacer et redimensionner cartes et régions.
   move,
 
-  /// Écrire au stylet (ou à la souris) sur le tableau ; le bout gomme du
-  /// stylet efface.
+  /// Écrire au stylet (ou à la souris) sur le tableau, avec les outils et
+  /// la palette des notes ([InkPalette] : stylo, surligneur, gomme, lasso,
+  /// couleurs, épaisseurs, annuler / rétablir) ; le bout gomme du stylet
+  /// efface.
   write,
-
-  /// Prendre des traits au lasso, pour en faire une connaissance.
-  lasso,
 }
 
 class _BoardPageState extends State<BoardPage>
@@ -150,6 +149,19 @@ class _BoardPageState extends State<BoardPage>
 
   /// Traits gommés, cachés en attendant leur retrait de la base.
   final _erased = <String>{};
+
+  /// Outils d'écriture : les mêmes que dans une note.
+  final _tools = InkTools();
+
+  /// Annuler / rétablir l'écriture du tableau affiché (traits, gomme,
+  /// écriture sur une carte), comme dans une note.
+  final _inkUndo = <_InkStep>[];
+  final _inkRedo = <_InkStep>[];
+
+  /// Une annulation ou un rétablissement en cours d'enregistrement.
+  var _inkBusy = false;
+
+  bool get _writing => _editing && _tool == BoardTool.write;
 
   // --- Tableaux de leçon --------------------------------------------------------
 
@@ -288,6 +300,9 @@ class _BoardPageState extends State<BoardPage>
       _model = null;
       _selectedLink = null;
       _fitNext = true;
+      // Annuler ne vaut que pour le tableau affiché.
+      _inkUndo.clear();
+      _inkRedo.clear();
     });
     if (lessonId != null) {
       _refsSub = AppScope.of(context).store.watchLessonRefs(lessonId).listen((
@@ -323,6 +338,7 @@ class _BoardPageState extends State<BoardPage>
     boardFocus.removeListener(_focusRequested);
     _liveStroke.dispose();
     _lasso.dispose();
+    _tools.dispose();
     _saveView?.cancel();
     _controller.dispose();
     super.dispose();
@@ -850,27 +866,26 @@ class _BoardPageState extends State<BoardPage>
 
   // --- Écriture, gomme, lasso ------------------------------------------------
 
-  /// Le stylet et la souris écrivent ou prennent au lasso ; le doigt
-  /// déplace la vue (la paume posée n'écrit pas).
+  /// L'outil choisi dans la palette, au stylet ou à la souris (au doigt
+  /// si « Écrire au doigt ») ; sinon le doigt déplace la vue (la paume
+  /// posée n'écrit pas). Mêmes règles que dans une note.
   void _startInk(PointerDownEvent event) {
     final kind = event.kind;
-    final pen =
-        kind == PointerDeviceKind.stylus ||
-        kind == PointerDeviceKind.invertedStylus ||
-        (kind == PointerDeviceKind.mouse &&
+    final draws =
+        inkPointerDraws(kind, fingerDraws: _tools.fingerDraws) &&
+        (kind != PointerDeviceKind.mouse ||
             event.buttons == kPrimaryMouseButton);
-    if (!pen || _committing) return;
+    // Un seul trait à la fois (un doigt qui écrit, puis le stylet).
+    if (!draws || _committing || _ink != null) return;
     final at = _boardPoint(event.position);
     if (at == null) return;
-    final mode = _tool == BoardTool.lasso
-        ? _InkMode.lasso
-        : kind == PointerDeviceKind.invertedStylus
-        ? _InkMode.erase
-        : _InkMode.write;
+    final mode = kind == PointerDeviceKind.invertedStylus
+        ? InkMode.eraser
+        : _tools.mode;
+    final writes = mode == InkMode.pen || mode == InkMode.highlighter;
     // De trop loin, l'écriture n'est pas dessinée : ni gomme ni lasso sur
     // ce qu'on ne voit pas (le stylet déplace alors la vue).
-    if (mode != _InkMode.write &&
-        !BoardLod.inkVisible(BoardLod.stepped(_scale))) {
+    if (!writes && !BoardLod.inkVisible(BoardLod.stepped(_scale))) {
       final messenger = ScaffoldMessenger.of(context);
       messenger.hideCurrentSnackBar();
       messenger.showSnackBar(
@@ -892,9 +907,7 @@ class _BoardPageState extends State<BoardPage>
     // à l'échelle 1) : ailleurs, le trait n'atterrirait pas où il a été
     // tracé ; il reste libre.
     final onCard =
-        mode != _InkMode.write ||
-            local == null ||
-            BoardDetail.of(_scale) != BoardDetail.near
+        !writes || local == null || BoardDetail.of(_scale) != BoardDetail.near
         ? null
         : scene!.cards
               .where((c) => c.rect.contains(local) && cardInkAtScale(c))
@@ -905,9 +918,10 @@ class _BoardPageState extends State<BoardPage>
         pointer: event.pointer,
         mode: mode,
         matrix: _controller.value.clone(),
+        tools: _tools,
         card: onCard,
       );
-      if (mode == _InkMode.lasso) _selected = const {};
+      if (mode == InkMode.lasso) _selected = const {};
     });
     _addInkPoint(at, event);
   }
@@ -922,37 +936,38 @@ class _BoardPageState extends State<BoardPage>
 
   void _addInkPoint(BoardPoint at, PointerEvent event) {
     final g = _ink!;
-    final pressure = event.pressureMax > event.pressureMin
-        ? ((event.pressure - event.pressureMin) /
-                  (event.pressureMax - event.pressureMin))
-              .clamp(0.0, 1.0)
-        : 0.5;
+    final point = (x: at.x, y: at.y, pressure: inkPressure(event));
     switch (g.mode) {
-      case _InkMode.write:
+      case InkMode.pen || InkMode.highlighter:
         final last = g.points.lastOrNull;
-        if (last != null &&
-            (at.x - last.x).abs() + (at.y - last.y).abs() < 0.8) {
-          return;
-        }
-        g.points.add((x: at.x, y: at.y, pressure: pressure));
-        _liveStroke.value = g.live = InkStroke(
-          points: List.of(g.points),
-          color: inkColors.first.color,
-          width: _strokeWidth,
-        );
-      case _InkMode.lasso:
-        g.points.add((x: at.x, y: at.y, pressure: pressure));
+        if (last != null && inkTooClose(last, point)) return;
+        g.points.add(point);
+        _liveStroke.value = g.live = g.stroke(List.of(g.points));
+      case InkMode.lasso:
+        g.points.add(point);
         _lasso.value = [for (final p in g.points) (x: p.x, y: p.y)];
-      case _InkMode.erase:
-        final radius = 10 / g.matrix.getMaxScaleOnAxis();
-        final hit = {
-          for (final s in _strokes)
+      case InkMode.eraser:
+        // Même gomme que dans une note, à l'écran.
+        final radius = inkEraserRadius / g.matrix.getMaxScaleOnAxis();
+        final from = g.points.lastOrNull ?? point;
+        g.points.add(point);
+        final hit = <String>{};
+        for (final p in inkEraserPath(
+          (x: from.x, y: from.y),
+          (x: at.x, y: at.y),
+          radius,
+        )) {
+          final here = BoardPoint(p.x, p.y);
+          for (final s in _strokes) {
             // D'abord le rectangle englobant (peu coûteux), puis le trait.
             if (!_erased.contains(s.id) &&
-                s.bounds.inflate(radius).containsPoint(at) &&
-                s.absolute.hits(at.x, at.y, radius))
-              s.id,
-        };
+                !hit.contains(s.id) &&
+                s.bounds.inflate(radius).containsPoint(here) &&
+                s.absolute.hits(p.x, p.y, radius)) {
+              hit.add(s.id);
+            }
+          }
+        }
         if (hit.isNotEmpty) {
           setState(() {
             _erased.addAll(hit);
@@ -962,16 +977,13 @@ class _BoardPageState extends State<BoardPage>
     }
   }
 
-  /// Épaisseur du stylo sur le tableau, en unités du tableau.
-  static const _strokeWidth = 3.5;
-
   Future<void> _endInk() async {
     final g = _ink!;
     setState(() => _ink = null);
     final store = AppScope.of(context).store;
     final messenger = ScaffoldMessenger.of(context);
     switch (g.mode) {
-      case _InkMode.write:
+      case InkMode.pen || InkMode.highlighter:
         if (g.points.isEmpty) return;
         final card = g.card;
         if (card != null) {
@@ -979,13 +991,9 @@ class _BoardPageState extends State<BoardPage>
           return;
         }
         try {
-          final saved = await store.addBoardStroke(
-            InkStroke(
-              points: List.unmodifiable(g.points),
-              color: inkColors.first.color,
-              width: _strokeWidth,
-            ),
-            lessonId: _lessonId,
+          final saved = await _addLooseStroke(
+            store,
+            g.stroke(List.unmodifiable(g.points)),
           );
           // Le trait en cours reste affiché jusqu'à ce que l'écriture
           // enregistrée le montre (pas de trou) ; un nouveau trait
@@ -999,7 +1007,7 @@ class _BoardPageState extends State<BoardPage>
           _clearLive(g.live);
           messenger.showSnackBar(SnackBar(content: Text(_errorMessage(e))));
         }
-      case _InkMode.lasso:
+      case InkMode.lasso:
         final polygon = [for (final p in g.points) (x: p.x, y: p.y)];
         _lasso.value = const [];
         setState(() {
@@ -1008,21 +1016,72 @@ class _BoardPageState extends State<BoardPage>
               if (!_erased.contains(s.id) && s.absolute.inLasso(polygon)) s.id,
           };
         });
-      case _InkMode.erase:
+      case InkMode.eraser:
         if (g.erased.isEmpty) return;
-        final deletion = await store.deleteBoardStrokes(g.erased);
-        showActionSnackBar(
-          messenger,
-          content: const Text('Écriture effacée'),
-          label: 'Annuler',
-          onPressed: () =>
-              _undo(store, messenger, () => store.undoDeletion(deletion)),
-        );
+        await _eraseStrokes(store, g.erased);
+    }
+  }
+
+  /// Trait libre enregistré sur le tableau affiché ; « Annuler » le retire.
+  Future<BoardStroke> _addLooseStroke(
+    VergerStore store,
+    InkStroke stroke,
+  ) async {
+    final saved = await store.addBoardStroke(stroke, lessonId: _lessonId);
+    Deletion? removed;
+    _pushInk(
+      _InkStep(
+        undo: () async => removed = await store.deleteBoardStrokes([saved.id]),
+        redo: () => store.undoDeletion(removed!),
+      ),
+    );
+    return saved;
+  }
+
+  /// Retire les traits [ids] (gomme, « Effacer ») ; « Annuler » les remet.
+  Future<void> _eraseStrokes(VergerStore store, Set<String> ids) async {
+    var deletion = await store.deleteBoardStrokes(ids);
+    _pushInk(
+      _InkStep(
+        undo: () => store.undoDeletion(deletion),
+        redo: () async => deletion = await store.deleteBoardStrokes(ids),
+      ),
+    );
+  }
+
+  /// Nouvelle modification de l'écriture : « Rétablir » ne vaut plus.
+  void _pushInk(_InkStep step) {
+    if (!mounted) return;
+    setState(() {
+      _inkUndo.add(step);
+      _inkRedo.clear();
+    });
+  }
+
+  /// « Annuler » ([redo] faux) ou « Rétablir » de la palette.
+  Future<void> _replayInk({required bool redo}) async {
+    final from = redo ? _inkRedo : _inkUndo;
+    final to = redo ? _inkUndo : _inkRedo;
+    if (from.isEmpty || _inkBusy) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final step = from.removeLast();
+    setState(() {
+      _inkBusy = true;
+      _selected = const {};
+    });
+    try {
+      await (redo ? step.redo() : step.undo());
+      to.add(step);
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(_errorMessage(e))));
+    } finally {
+      if (mounted) setState(() => _inkBusy = false);
     }
   }
 
   /// Trait écrit sur la carte [card] : il rejoint sa partie écrite (la
-  /// note-verso), exactement où il a été tracé ; « Annuler » le retire. Un
+  /// note-verso), exactement où il a été tracé ; « Annuler » (palette) le
+  /// retire. Un
   /// trait qui sortirait d'une page de note ou de la zone d'écriture de la
   /// carte (elle ne la montrerait plus telle quelle) reste libre sur le
   /// tableau.
@@ -1035,11 +1094,7 @@ class _BoardPageState extends State<BoardPage>
       return;
     }
     final area = cardInkArea(card, scene.origin);
-    final raw = InkStroke(
-      points: List.unmodifiable(g.points),
-      color: inkColors.first.color,
-      width: _strokeWidth,
-    );
+    final raw = g.stroke(List.unmodifiable(g.points));
     final stroke = strokeIntoCard(
       raw,
       BoardRect(area.left, area.top, area.width, area.height),
@@ -1048,16 +1103,23 @@ class _BoardPageState extends State<BoardPage>
       final ink = card.ink ?? InkDrawing.empty;
       if (!fitsNotePage(stroke) ||
           !inkFitsArea(ink.add(stroke), area.width, area.height)) {
-        await store.addBoardStroke(raw, lessonId: _lessonId);
+        await _addLooseStroke(store, raw);
         return;
       }
-      final written = await store.appendItemInk(card.item.id, stroke);
-      showActionSnackBar(
-        messenger,
-        content: Text('Écrit sur « ${card.item.title} »'),
-        label: 'Annuler',
-        onPressed: () =>
-            _undo(store, messenger, () => store.undoDeletion(written.undo)),
+      final itemId = card.item.id;
+      var written = await store.appendItemInk(itemId, stroke);
+      _pushInk(
+        _InkStep(
+          undo: () => store.undoDeletion(written.undo),
+          redo: () async => written = await store.appendItemInk(itemId, stroke),
+        ),
+      );
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('Écrit sur « ${card.item.title} »'),
+          duration: const Duration(seconds: 2),
+        ),
       );
     } catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(_errorMessage(e))));
@@ -1095,14 +1157,12 @@ class _BoardPageState extends State<BoardPage>
       _erased.addAll(ids);
       _selected = const {};
     });
-    final deletion = await store.deleteBoardStrokes(ids);
-    showActionSnackBar(
-      messenger,
-      content: const Text('Écriture effacée'),
-      label: 'Annuler',
-      onPressed: () =>
-          _undo(store, messenger, () => store.undoDeletion(deletion)),
-    );
+    try {
+      await _eraseStrokes(store, ids);
+    } catch (e) {
+      if (mounted) setState(() => _erased.removeAll(ids));
+      messenger.showSnackBar(SnackBar(content: Text(_errorMessage(e))));
+    }
   }
 
   /// « Créer une connaissance » avec les traits pris au lasso : sa partie
@@ -1389,13 +1449,15 @@ class _BoardPageState extends State<BoardPage>
       if (_touches.length > 1) {
         _cancelGesture();
         _cancelLink();
+        _cancelInk();
+        return;
       }
+      // « Écrire au doigt » : un seul doigt écrit, comme dans une note.
+      if (_writing && _tools.fingerDraws) _startInk(event);
       return;
     }
     _pens.add(event.pointer);
-    if (_pens.length == 1 && _editing && _tool != BoardTool.move) {
-      _startInk(event);
-    }
+    if (_pens.length == 1 && _writing) _startInk(event);
   }
 
   void _releasePointer(PointerEvent event) {
@@ -2095,11 +2157,6 @@ class _BoardPageState extends State<BoardPage>
                               icon: Icon(Icons.draw_outlined),
                               label: Text('Écrire'),
                             ),
-                            ButtonSegment(
-                              value: BoardTool.lasso,
-                              icon: Icon(Icons.gesture),
-                              label: Text('Lasso'),
-                            ),
                           ],
                           selected: {_tool},
                           showSelectedIcon: false,
@@ -2234,6 +2291,21 @@ class _BoardPageState extends State<BoardPage>
               if (_refs.where((r) => r.itemId == id).firstOrNull
                   case final ref?)
                 _refBar(ref),
+            // La palette des notes : annuler / rétablir sous les outils du
+            // mode édition, son bouton au-dessus de « Recentrer ».
+            if (_writing)
+              Positioned.fill(
+                child: SafeArea(
+                  child: InkPalette(
+                    tools: _tools,
+                    canUndo: _inkUndo.isNotEmpty && !_inkBusy,
+                    canRedo: _inkRedo.isNotEmpty && !_inkBusy,
+                    onUndo: () => _replayInk(redo: false),
+                    onRedo: () => _replayInk(redo: true),
+                    margin: const EdgeInsets.fromLTRB(16, 116, 16, 184),
+                  ),
+                ),
+              ),
             Positioned(
               right: 16,
               bottom: 16,
@@ -2310,22 +2382,42 @@ class _EditGesture {
   var at = const BoardPoint(0, 0);
 }
 
-enum _InkMode { write, erase, lasso }
+/// Une modification de l'écriture du tableau, à annuler puis rétablir.
+class _InkStep {
+  _InkStep({required this.undo, required this.redo});
 
-/// Trait, gomme ou lasso en cours (un seul stylet ou souris).
+  final Future<void> Function() undo;
+  final Future<void> Function() redo;
+}
+
+/// Trait, gomme ou lasso en cours (un seul stylet, souris ou doigt).
 class _InkGesture {
   _InkGesture({
     required this.pointer,
     required this.mode,
     required this.matrix,
+    required InkTools tools,
     this.card,
-  });
+  }) : _style = tools.stroke(const []);
 
   /// Carte sous le début du trait : il ira dans sa partie écrite.
   final SceneCard? card;
 
   final int pointer;
-  final _InkMode mode;
+
+  /// Outil du geste (la gomme pour le bout gomme du stylet).
+  final InkMode mode;
+
+  /// Couleur, épaisseur et outil du début du geste.
+  final InkStroke _style;
+
+  /// Trait de l'outil du geste sur [points].
+  InkStroke stroke(List<InkPoint> points) => InkStroke(
+    points: points,
+    color: _style.color,
+    width: _style.width,
+    tool: _style.tool,
+  );
 
   /// Vue au début du geste, maintenue pendant le geste.
   final Matrix4 matrix;

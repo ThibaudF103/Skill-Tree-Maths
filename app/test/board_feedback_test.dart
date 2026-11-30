@@ -156,7 +156,8 @@ void main() {
     expect(first.y, closeTo(25 / scale, 1));
     expect(await tester.runAsync(store.boardStrokes), isEmpty);
     expect(find.textContaining('Écrit sur « Résonance »'), findsOneWidget);
-    await tester.tap(find.text('Annuler'));
+    // « Annuler » de la palette (la même que dans les notes).
+    await tester.tap(find.byTooltip('Annuler'));
     await settle(tester);
     expect(
       (await tester.runAsync(() => store.note(note.id)))!.ink!.strokes,

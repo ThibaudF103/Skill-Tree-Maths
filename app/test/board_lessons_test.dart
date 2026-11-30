@@ -255,8 +255,7 @@ void main() {
       await tester.runAsync(() => store.boardStrokes(lessonId: id)),
       hasLength(1),
     );
-    await tester.tap(find.text('Lasso'));
-    await settle(tester);
+    await pickInkTool(tester, 'Lasso');
     await penStroke(tester, [
       start + const Offset(-20, -20),
       start + const Offset(90, -20),

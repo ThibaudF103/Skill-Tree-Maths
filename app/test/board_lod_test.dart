@@ -346,8 +346,7 @@ void main() {
       expect(find.textContaining('Rapprochez-vous'), findsOneWidget);
       expect(await tester.runAsync(store.boardStrokes), hasLength(1));
 
-      await tester.tap(find.text('Lasso'));
-      await settle(tester);
+      await pickInkTool(tester, 'Lasso');
       await pen(tester, [
         p + const Offset(-10, -10),
         p + const Offset(10, -10),
