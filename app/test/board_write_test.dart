@@ -99,8 +99,7 @@ void main() {
     expect(await tester.runAsync(store.boardStrokes), hasLength(2));
     final shift = regionOnScreen(tester, optique.id).left - before.left;
 
-    await tester.tap(find.text('Lasso'));
-    await settle(tester);
+    await pickInkTool(tester, 'Lasso');
     final moved = start + Offset(shift, 0);
     await lassoAround(
       tester,
@@ -155,8 +154,7 @@ void main() {
     final rail = tester.getRect(find.byType(NavigationRail));
     final spot = Offset(rail.right + 40, rail.bottom - 80);
     await penStroke(tester, [spot, spot + const Offset(40, 20)]);
-    await tester.tap(find.text('Lasso'));
-    await settle(tester);
+    await pickInkTool(tester, 'Lasso');
     await lassoAround(
       tester,
       Rect.fromLTRB(spot.dx - 15, spot.dy - 15, spot.dx + 60, spot.dy + 40),
@@ -414,8 +412,7 @@ void main() {
     final start =
         regionOnScreen(tester, optique.id).topLeft + const Offset(40, 100);
     await penStroke(tester, [start, start + const Offset(50, 20)]);
-    await tester.tap(find.text('Lasso'));
-    await settle(tester);
+    await pickInkTool(tester, 'Lasso');
     await lassoAround(
       tester,
       Rect.fromLTRB(start.dx - 20, start.dy - 20, start.dx + 80, start.dy + 50),

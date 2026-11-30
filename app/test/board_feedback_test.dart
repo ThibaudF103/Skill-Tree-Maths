@@ -156,7 +156,8 @@ void main() {
     expect(first.y, closeTo(25 / scale, 1));
     expect(await tester.runAsync(store.boardStrokes), isEmpty);
     expect(find.textContaining('Écrit sur « Résonance »'), findsOneWidget);
-    await tester.tap(find.text('Annuler'));
+    // « Annuler » de la palette (la même que dans les notes).
+    await tester.tap(find.byTooltip('Annuler'));
     await settle(tester);
     expect(
       (await tester.runAsync(() => store.note(note.id)))!.ink!.strokes,
@@ -172,6 +173,33 @@ void main() {
     expect(find.byType(ItemDetailPage), findsOneWidget);
     await tester.pageBack();
     await settle(tester);
+    await unmountTestApp(tester);
+  });
+
+  testWidgets('« Annuler » de la palette après une écriture sur une carte : '
+      'seul ce trait part, ce qui a été écrit depuis dans la note reste', (
+    tester,
+  ) async {
+    final store = await openWriting(tester);
+    final res = await itemNamed(tester, store, 'Résonance');
+    final area = cardInkInsets.deflateRect(cardRect(tester, res.id));
+    final start = area.topLeft + const Offset(30, 25);
+    await pen(tester, [start, start + const Offset(30, 8)]);
+    final note = (await tester.runAsync(
+      () => store.notes(itemId: res.id),
+    ))!.single;
+    expect(note.ink!.strokes, hasLength(2));
+    // Écrit ensuite dans la note.
+    final later = note.ink!.strokes.first.translate(0, 40);
+    await tester.runAsync(
+      () => store.updateNote(note.id, ink: note.ink!.add(later)),
+    );
+    await tester.tap(find.byTooltip('Annuler'));
+    await settle(tester);
+    final strokes = (await tester.runAsync(
+      () => store.note(note.id),
+    ))!.ink!.strokes;
+    expect(strokes, [note.ink!.strokes.first, later]);
     await unmountTestApp(tester);
   });
 

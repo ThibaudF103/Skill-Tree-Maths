@@ -3,6 +3,7 @@ import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:verger/app/verger_app.dart';
+import 'package:verger/features/notes/ink_tools.dart';
 import 'package:verger/pdf/pdf_region_view.dart';
 import 'package:verger_core/verger_core.dart';
 import 'package:verger_data/verger_data.dart';
@@ -47,5 +48,16 @@ Future<void> settle(WidgetTester tester) async {
 Future<void> unmountTestApp(WidgetTester tester) async {
   await tester.pumpWidget(const SizedBox());
   await tester.pump(const Duration(seconds: 1));
+  await settle(tester);
+}
+
+/// Choisit l'outil [tooltip] (« Stylo », « Lasso »…) dans la palette
+/// d'écriture, celle des notes comme celle du tableau, puis la replie.
+Future<void> pickInkTool(WidgetTester tester, String tooltip) async {
+  await tester.tap(find.byKey(InkPalette.buttonKey));
+  await settle(tester);
+  await tester.tap(find.byTooltip(tooltip));
+  await settle(tester);
+  await tester.tap(find.byKey(InkPalette.buttonKey));
   await settle(tester);
 }
